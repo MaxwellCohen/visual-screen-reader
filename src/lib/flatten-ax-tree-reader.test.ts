@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { AxTreeNode } from '../shared/ax-tree'
 import {
+  countReaderLinesByFilter,
+  filterReaderTree,
   flattenAxTreeForReader,
   readerLinesToHtml,
   resolveFocusedReaderLineIndex,
@@ -262,6 +264,58 @@ describe('reader presentation', () => {
     expect(readerLinesToHtml(document.lines)).toContain(
       '<button type="button" disabled>Save &lt;draft&gt;</button>',
     )
+  })
+
+  describe('reader filters', () => {
+    const roots: AxTreeNode[] = [
+      {
+        nodeId: 'nav',
+        domNodeId: 'body.0',
+        ignored: false,
+        role: 'navigation',
+        children: [
+          {
+            nodeId: 'home',
+            domNodeId: 'body.0.0',
+            ignored: false,
+            role: 'link',
+            name: 'Home',
+            children: [
+              { nodeId: 'home-text', domNodeId: 'body.0.0.0', ignored: false, role: 'statictext', name: 'Home', children: [] },
+            ],
+          },
+        ],
+      },
+      { nodeId: 'title', domNodeId: 'body.1', ignored: false, role: 'heading', name: 'Title', level: 1, children: [] },
+      { nodeId: 'intro', domNodeId: 'body.2', ignored: false, role: 'paragraph', name: 'Intro', children: [] },
+      { nodeId: 'q', domNodeId: 'body.3', ignored: false, role: 'textbox', name: 'Query', children: [] },
+      { nodeId: 'go', domNodeId: 'body.4', ignored: false, role: 'button', name: 'Go', children: [] },
+    ]
+
+    it('counts lines per filter', () => {
+      expect(countReaderLinesByFilter(flattenAxTreeForReader(roots))).toEqual({
+        all: 6,
+        headings: 1,
+        landmarks: 1,
+        links: 1,
+        controls: 2,
+      })
+    })
+
+    it('keeps only matching lines at depth 0 and remaps focus', () => {
+      const full = flattenAxTreeForReader(roots)
+      const links = filterReaderTree(full, 'links')
+
+      expect(links.lines).toMatchObject([{ kind: 'link', label: 'Home', depth: 0 }])
+      expect(links.lineOffsets).toHaveLength(2)
+      expect(resolveFocusedReaderLineIndex(links, 'body.0.0.0')).toBe(0)
+      expect(resolveFocusedReaderLineIndex(links, 'body.2')).toBeUndefined()
+
+      const controls = filterReaderTree(full, 'controls')
+      expect(controls.lines.map((line) => line.label)).toEqual(['Query', 'Go'])
+      expect(resolveFocusedReaderLineIndex(controls, 'body.4')).toBe(1)
+      expect(filterReaderTree(full, 'all')).toBe(full)
+    })
   })
 
   it('prefers the first exact line over a folded-in focus record', () => {

@@ -3,11 +3,15 @@
   import type { AxTreeNode } from '../shared/ax-tree'
   import AxTreeReaderLine from './AxTreeReaderLine.svelte'
   import {
+    countReaderLinesByFilter,
+    filterReaderTree,
     findVisibleLineRange,
     flattenAxTreeForReader,
+    READER_FILTERS,
     readerLinesToHtml,
     resolveFocusedReaderLineIndex,
     VIRTUALIZE_LINE_THRESHOLD,
+    type ReaderFilter,
   } from './flatten-ax-tree-reader'
 
   let {
@@ -22,7 +26,14 @@
   let scrollTop = $state(0)
   let viewportHeight = $state(0)
 
-  const flattened = $derived(flattenAxTreeForReader(roots))
+  let filter = $state<ReaderFilter>('all')
+
+  const fullTree = $derived(flattenAxTreeForReader(roots))
+  const filterCounts = $derived(countReaderLinesByFilter(fullTree))
+  const flattened = $derived(filterReaderTree(fullTree, filter))
+  const activeFilterLabel = $derived(
+    READER_FILTERS.find((option) => option.value === filter)?.label.toLowerCase() ?? '',
+  )
   const useVirtual = $derived(flattened.lines.length > VIRTUALIZE_LINE_THRESHOLD)
 
   const visibleRange = $derived.by(() => {
@@ -38,6 +49,11 @@
 
   export function getHtml(): string {
     return readerLinesToHtml(flattened.lines)
+  }
+
+  function resetScroll(): void {
+    if (container) container.scrollTop = 0
+    scrollTop = 0
   }
 
   function onScroll(): void {
@@ -91,28 +107,74 @@
   })
 </script>
 
-<div
-  class="ax-speech-output"
-  bind:this={container}
-  onscroll={onScroll}
-  use:observeViewport
->
-  <div class:virtual-track={useVirtual} style:height={useVirtual ? `${flattened.totalHeight}px` : undefined}>
-    <div
-      class:virtual-window={useVirtual}
-      style:transform={useVirtual ? `translateY(${flattened.lineOffsets[visibleRange.start]}px)` : undefined}
-    >
-      {#each visibleLines as line, index (`${visibleRange.start + index}`)}
-        <AxTreeReaderLine
-          {line}
-          focused={focusedLineIndex != null && focusedLineIndex === visibleRange.start + index}
-        />
+<div class="ax-reader">
+  <label class="reader-filter">
+    Show
+    <select bind:value={filter} onchange={resetScroll}>
+      {#each READER_FILTERS as option (option.value)}
+        <option value={option.value}>{option.label} ({filterCounts[option.value]})</option>
       {/each}
+    </select>
+  </label>
+
+  <div
+    class="ax-speech-output"
+    bind:this={container}
+    onscroll={onScroll}
+    use:observeViewport
+  >
+    {#if flattened.lines.length === 0}
+      <p class="reader-empty">No {activeFilterLabel} on this page.</p>
+    {/if}
+    <div class:virtual-track={useVirtual} style:height={useVirtual ? `${flattened.totalHeight}px` : undefined}>
+      <div
+        class:virtual-window={useVirtual}
+        style:transform={useVirtual ? `translateY(${flattened.lineOffsets[visibleRange.start]}px)` : undefined}
+      >
+        {#each visibleLines as line, index (`${visibleRange.start + index}`)}
+          <AxTreeReaderLine
+            {line}
+            focused={focusedLineIndex != null && focusedLineIndex === visibleRange.start + index}
+          />
+        {/each}
+      </div>
     </div>
   </div>
 </div>
 
 <style>
+  .ax-reader {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .reader-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.6875rem;
+    color: var(--text);
+  }
+
+  .reader-filter select {
+    font: inherit;
+    color: var(--text-h);
+    background: color-mix(in srgb, var(--bg) 92%, var(--text-h));
+    border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+    border-radius: 3px;
+    padding: 0.1rem 0.25rem;
+  }
+
+  .reader-empty {
+    margin: 0;
+    padding: 0.4rem;
+    font-style: italic;
+    color: var(--text);
+  }
+
   .ax-speech-output {
     font-family: system-ui, sans-serif;
     font-size: 0.8125rem;

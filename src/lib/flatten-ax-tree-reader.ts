@@ -280,6 +280,72 @@ export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree
   return { lines, exactLineIndex, focusLineIndex, lineOffsets, totalHeight }
 }
 
+/** Screen-reader "rotor" style views: jump lists of one kind of element. */
+export type ReaderFilter = 'all' | 'headings' | 'landmarks' | 'links' | 'controls'
+
+export const READER_FILTERS: { value: ReaderFilter; label: string }[] = [
+  { value: 'all', label: 'Everything' },
+  { value: 'headings', label: 'Headings' },
+  { value: 'landmarks', label: 'Landmarks' },
+  { value: 'links', label: 'Links' },
+  { value: 'controls', label: 'Buttons & form controls' },
+]
+
+const READER_FILTER_KINDS: Record<Exclude<ReaderFilter, 'all'>, ReadonlySet<ReaderLineKind>> = {
+  headings: new Set(['heading']),
+  landmarks: new Set(['landmark']),
+  links: new Set(['link']),
+  controls: new Set(['button', 'control']),
+}
+
+export function countReaderLinesByFilter(tree: FlattenedReaderTree): Record<ReaderFilter, number> {
+  const counts: Record<ReaderFilter, number> = {
+    all: tree.lines.length,
+    headings: 0,
+    landmarks: 0,
+    links: 0,
+    controls: 0,
+  }
+  for (const line of tree.lines) {
+    for (const [filter, kinds] of Object.entries(READER_FILTER_KINDS)) {
+      if (kinds.has(line.kind)) counts[filter as ReaderFilter] += 1
+    }
+  }
+  return counts
+}
+
+/** Keep only lines matching `filter`, flattened to depth 0, with focus lookups remapped. */
+export function filterReaderTree(tree: FlattenedReaderTree, filter: ReaderFilter): FlattenedReaderTree {
+  if (filter === 'all') return tree
+  const kinds = READER_FILTER_KINDS[filter]
+
+  const lines: ReaderLineItem[] = []
+  const remapped = new Map<number, number>()
+  tree.lines.forEach((line, index) => {
+    if (!kinds.has(line.kind)) return
+    remapped.set(index, lines.length)
+    lines.push({ ...line, depth: 0 })
+  })
+
+  function remapIndex(source: Map<string, number>): Map<string, number> {
+    const result = new Map<string, number>()
+    for (const [focusId, index] of source) {
+      const next = remapped.get(index)
+      if (next != null) result.set(focusId, next)
+    }
+    return result
+  }
+
+  const { lineOffsets, totalHeight } = buildLineOffsets(lines)
+  return {
+    lines,
+    exactLineIndex: remapIndex(tree.exactLineIndex),
+    focusLineIndex: remapIndex(tree.focusLineIndex),
+    lineOffsets,
+    totalHeight,
+  }
+}
+
 export function resolveFocusedReaderLineIndex(
   flattened: FlattenedReaderTree,
   focusedNodeId: string | null,
