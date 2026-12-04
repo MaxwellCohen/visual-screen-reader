@@ -359,6 +359,42 @@ export function resolveFocusedReaderLineIndex(
   return flattened.exactLineIndex.get(focusedNodeId) ?? flattened.focusLineIndex.get(focusedNodeId)
 }
 
+/** Single-letter jumps modeled on common screen-reader quick-nav keys. */
+export const READER_JUMP_KEYS: Record<string, ReadonlySet<ReaderLineKind>> = {
+  h: new Set(['heading']),
+  k: new Set(['link']),
+  b: new Set(['button']),
+  f: new Set(['button', 'control']),
+  d: new Set(['landmark']),
+}
+
+/**
+ * Next/previous line matching `kinds`, wrapping around the list.
+ * `fromIndex` is the current line (or -1 / length when nothing is focused).
+ */
+export function findReaderJumpIndex(
+  lines: ReaderLineItem[],
+  fromIndex: number,
+  kinds: ReadonlySet<ReaderLineKind>,
+  direction: 1 | -1,
+): number | undefined {
+  if (lines.length === 0) return undefined
+  const start =
+    direction === 1
+      ? Math.max(-1, Math.min(fromIndex, lines.length - 1))
+      : Math.max(0, Math.min(fromIndex, lines.length))
+
+  for (let step = 1; step <= lines.length; step++) {
+    const index =
+      direction === 1
+        ? (start + step) % lines.length
+        : (start - step + lines.length * Math.ceil(step / lines.length)) % lines.length
+    const line = lines[index]
+    if (line && kinds.has(line.kind)) return index
+  }
+  return undefined
+}
+
 export function findVisibleLineRange(
   lineOffsets: number[],
   scrollTop: number,

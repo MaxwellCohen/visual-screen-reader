@@ -6,10 +6,12 @@
   import {
     countReaderLinesByFilter,
     filterReaderTree,
+    findReaderJumpIndex,
     findVisibleLineRange,
     flattenAxTreeForReader,
     isReaderFilter,
     READER_FILTERS,
+    READER_JUMP_KEYS,
     readerLinesToHtml,
     resolveFocusedReaderLineIndex,
     VIRTUALIZE_LINE_THRESHOLD,
@@ -101,13 +103,47 @@
     if (nodeId) onSelectNode(nodeId)
   }
 
+  function selectLineIndex(lineIndex: number): void {
+    const focusId = flattened.lines[lineIndex]?.focusId
+    if (!focusId || !onSelectNode) return
+    onSelectNode(focusId)
+  }
+
   function onLineKeydown(event: KeyboardEvent): void {
     if (!onSelectNode) return
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    const nodeId = nodeIdFromEventTarget(event.target)
-    if (!nodeId) return
+    if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      const nodeId = nodeIdFromEventTarget(event.target)
+      if (!nodeId) return
+      event.preventDefault()
+      onSelectNode(nodeId)
+      return
+    }
+
+    const from = focusedLineIndex ?? (event.shiftKey ? flattened.lines.length : -1)
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (flattened.lines.length === 0) return
+      event.preventDefault()
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      const next =
+        focusedLineIndex == null
+          ? direction === 1
+            ? 0
+            : flattened.lines.length - 1
+          : (focusedLineIndex + direction + flattened.lines.length) % flattened.lines.length
+      selectLineIndex(next)
+      return
+    }
+
+    if (event.key.length !== 1 || event.altKey || event.ctrlKey || event.metaKey) return
+    const kinds = READER_JUMP_KEYS[event.key.toLowerCase()]
+    if (!kinds) return
+    const next = findReaderJumpIndex(flattened.lines, from, kinds, event.shiftKey ? -1 : 1)
+    if (next == null) return
     event.preventDefault()
-    onSelectNode(nodeId)
+    selectLineIndex(next)
   }
 
   function observeViewport(node: HTMLDivElement): { destroy: () => void } {
@@ -157,14 +193,19 @@
 </script>
 
 <div class="ax-reader">
-  <label class="reader-filter">
-    Show
-    <select value={filter} onchange={onFilterChange}>
-      {#each READER_FILTERS as option (option.value)}
-        <option value={option.value}>{option.label} ({filterCounts[option.value]})</option>
-      {/each}
-    </select>
-  </label>
+  <div class="reader-toolbar">
+    <label class="reader-filter">
+      Show
+      <select value={filter} onchange={onFilterChange}>
+        {#each READER_FILTERS as option (option.value)}
+          <option value={option.value}>{option.label} ({filterCounts[option.value]})</option>
+        {/each}
+      </select>
+    </label>
+    <p class="reader-keys" title="Focus the list, then use these keys (Shift reverses)">
+      H headings · K links · B buttons · F forms · D landmarks
+    </p>
+  </div>
 
   <div
     class="ax-speech-output"
@@ -206,12 +247,27 @@
     gap: 0.35rem;
   }
 
+  .reader-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.75rem;
+  }
+
   .reader-filter {
     display: flex;
     align-items: center;
     gap: 0.35rem;
     font-size: 0.6875rem;
     color: var(--text);
+  }
+
+  .reader-keys {
+    margin: 0;
+    font-size: 0.625rem;
+    color: var(--text);
+    opacity: 0.85;
   }
 
   .reader-filter select {

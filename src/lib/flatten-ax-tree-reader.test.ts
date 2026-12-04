@@ -3,8 +3,10 @@ import type { AxTreeNode } from '../shared/ax-tree'
 import {
   countReaderLinesByFilter,
   filterReaderTree,
+  findReaderJumpIndex,
   flattenAxTreeForReader,
   isReaderFilter,
+  READER_JUMP_KEYS,
   readerLinesToHtml,
   resolveFocusedReaderLineIndex,
 } from './flatten-ax-tree-reader'
@@ -265,6 +267,29 @@ describe('reader presentation', () => {
     expect(readerLinesToHtml(document.lines)).toContain(
       '<button type="button" disabled>Save &lt;draft&gt;</button>',
     )
+  })
+
+  it('jumps to the next and previous matching reader line', () => {
+    const lines = flattenAxTreeForReader([
+      {
+        nodeId: 'root',
+        ignored: false,
+        role: 'generic',
+        children: [
+          { nodeId: 'h1', ignored: false, role: 'heading', name: 'One', level: 1, children: [] },
+          { nodeId: 'p', ignored: false, role: 'paragraph', name: 'Text', children: [] },
+          { nodeId: 'h2', ignored: false, role: 'heading', name: 'Two', level: 2, children: [] },
+          { nodeId: 'a', ignored: false, role: 'link', name: 'Go', children: [] },
+        ],
+      },
+    ]).lines
+
+    expect(findReaderJumpIndex(lines, -1, READER_JUMP_KEYS.h!, 1)).toBe(0)
+    expect(findReaderJumpIndex(lines, 0, READER_JUMP_KEYS.h!, 1)).toBe(2)
+    expect(findReaderJumpIndex(lines, 2, READER_JUMP_KEYS.h!, 1)).toBe(0)
+    expect(findReaderJumpIndex(lines, 2, READER_JUMP_KEYS.h!, -1)).toBe(0)
+    expect(findReaderJumpIndex(lines, 0, READER_JUMP_KEYS.k!, 1)).toBe(3)
+    expect(findReaderJumpIndex(lines, 0, READER_JUMP_KEYS.b!, 1)).toBeUndefined()
   })
 
   it('validates stored reader filter values', () => {
