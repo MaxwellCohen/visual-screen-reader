@@ -10,7 +10,9 @@ Built with **Svelte 5**, **TypeScript**, and **Vite**, using [@crxjs/vite-plugin
 
 - **Browser AX tree via CDP** — captures the real accessibility tree from Chrome (`Accessibility.getFullAXTree`), not a DOM approximation
 - **DOM-linked focus** — content script and CDP linker share a body-relative path scheme (`body.0.1…`); CDP nodes are linked via `backendDOMNodeId` so focus tracking matches the page
-- **Screen reader view** — readable, speech-oriented rendering of the tree (landmarks, headings, links, etc.)
+- **Screen reader view** — readable, speech-oriented rendering of the tree (landmarks, headings, links, form controls with their values, etc.); links, buttons and controls without an accessible name are flagged
+- **Rotor-style filter** — show only headings, landmarks, links, or buttons & form controls, with counts for each
+- **Find in reader** — search by name, role or notes; jump matches with Enter / buttons (⌘/Ctrl+F focuses the field)
 - **Raw JSON** — full tree payload for debugging
 - **Live updates** — DOM observers and focus listeners trigger CDP re-capture when the page changes, focus moves, the active tab switches, or the page navigates (including SPA `pushState` / `replaceState` routes, via `tabs.onUpdated` and the Navigation API). Captures are debounced and throttled to roughly the time the previous capture took, so busy pages can't monopolise CDP.
 - **Per-window panels** — each window's side panel only receives updates for that window's active tab
@@ -125,7 +127,7 @@ pnpm test
 - Attaching the debugger shows Chrome’s “being controlled by automated test software” banner and conflicts with DevTools on the same tab.
 - Cannot run on restricted URLs (`chrome://`, `chrome-extension://`, `about:`, etc.).
 - The Firefox build has no access to the browser's own accessibility tree (see [Firefox](#firefox)).
-- Content script runs in the **top frame only** (`all_frames: false`) and walks the light DOM — shadow roots and iframes are not indexed by the content-script path builder (CDP may still see them via `pierce: true`).
+- Content script runs in the **top frame only** (`all_frames: false`). Open shadow roots and same-origin iframe documents are indexed under `$s` / `$f` path markers (light-DOM child indices stay stable). Closed shadows and cross-origin frames are still invisible to the DOM-derived tree.
 - Path indexing treats only the HTML `hidden` attribute (and ignored tags / empty `aria-hidden` subtrees) as excluded — CSS `display:none` / `visibility:hidden` alone do not change paths, so DOM and CDP path schemes stay aligned.
 - After installing or updating, refresh open tabs so the content script is injected.
 

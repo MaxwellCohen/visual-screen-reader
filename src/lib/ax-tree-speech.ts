@@ -143,6 +143,47 @@ export function hasInteractiveDescendants(node: AxTreeNode): boolean {
   return visit(node.children)
 }
 
+const CONTROL_ROLES = new Set([
+  'checkbox',
+  'radio',
+  'switch',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'listbox',
+  'slider',
+  'spinbutton',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'treeitem',
+])
+
+/** Controls whose `content` is the user's current value rather than their label. */
+const VALUE_CONTROL_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'slider', 'spinbutton'])
+
+/** Note shown on links, buttons and controls a screen reader can't name. */
+export const MISSING_NAME_NOTE = 'no accessible name'
+
+export function isControlRole(role: string | undefined): boolean {
+  return role != null && CONTROL_ROLES.has(role.toLowerCase())
+}
+
+/** Label a screen reader announces for a control (its value is announced separately). */
+export function getControlLabel(node: AxTreeNode): string | undefined {
+  if (VALUE_CONTROL_ROLES.has(node.role?.toLowerCase() ?? '')) return node.name?.trim() || undefined
+  return getSpeakableLabel(node)
+}
+
+/** Current value of a text field, combobox, slider or spin button, when it differs from the label. */
+export function getControlValue(node: AxTreeNode): string | undefined {
+  if (!VALUE_CONTROL_ROLES.has(node.role?.toLowerCase() ?? '')) return undefined
+  const value = node.content?.trim()
+  return value && value !== getControlLabel(node) ? value : undefined
+}
+
 export function isRedundantTextNode(node: AxTreeNode, parentLabel?: string): boolean {
   const role = node.role?.toLowerCase()
   if (role == null || !REDUNDANT_TEXT_ROLES.has(role)) return false
@@ -185,12 +226,13 @@ export function getStateNotes(node: AxTreeNode): string[] {
 
 export function getRoleNotes(node: AxTreeNode): string[] {
   const notes: string[] = []
-  const role = node.role
+  const role = node.role?.toLowerCase()
   const attrs = node.attributes
 
+  // CDP may capitalize roles (`Link`); compare case-insensitively.
   if (role === 'link') {
     notes.push('link')
-    const href = attrs?.href
+    const href = attrs?.href ?? attrs?.url
     if (href) notes.push(href)
   }
 
@@ -208,11 +250,6 @@ export function getRoleNotes(node: AxTreeNode): string[] {
   }
 
   return notes
-}
-
-export function formatNotes(stateNotes: string[], roleNotes: string[]): string {
-  const all = [...roleNotes, ...stateNotes]
-  return all.length > 0 ? all.join(', ') : ''
 }
 
 export function findAxTreeNode(roots: AxTreeNode[], nodeId: string): AxTreeNode | null {

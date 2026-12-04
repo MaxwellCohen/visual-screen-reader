@@ -10,14 +10,58 @@ export const IGNORED_DOM_TAGS = new Set([
   'head',
 ])
 
+/** Open shadow-root children are addressed under this marker (light-DOM indices stay stable). */
+export const SHADOW_PATH_MARKER = '$s'
+
+/** Same-origin iframe `contentDocument.body` children are addressed under this marker. */
+export const IFRAME_PATH_MARKER = '$f'
+
+export type DomPathSegment = number | typeof SHADOW_PATH_MARKER | typeof IFRAME_PATH_MARKER
+
 export function childDomNodeId(parentNodeId: string, childIndex: number): string {
   return `${parentNodeId}.${childIndex}`
+}
+
+export function shadowChildDomNodeId(parentNodeId: string, childIndex: number): string {
+  return `${parentNodeId}.${SHADOW_PATH_MARKER}.${childIndex}`
+}
+
+export function iframeChildDomNodeId(parentNodeId: string, childIndex: number): string {
+  return `${parentNodeId}.${IFRAME_PATH_MARKER}.${childIndex}`
 }
 
 export function domNodeIdFromPath(pathFromBody: number[]): string {
   return pathFromBody.length === 0
     ? DOM_ROOT_NODE_ID
     : `${DOM_ROOT_NODE_ID}.${pathFromBody.join('.')}`
+}
+
+/**
+ * Parse a body-relative path (`body`, `body.0.1`, `body.0.$s.1`, `body.2.$f.0`).
+ * Returns null when the id is not a path (e.g. a raw CDP node id).
+ */
+export function parseDomNodeIdPath(nodeId: string): DomPathSegment[] | null {
+  if (nodeId === DOM_ROOT_NODE_ID) return []
+  const prefix = `${DOM_ROOT_NODE_ID}.`
+  if (!nodeId.startsWith(prefix)) return null
+  const parts = nodeId.slice(prefix.length).split('.')
+  if (parts.length === 0 || parts.some((part) => part === '')) return null
+  const segments: DomPathSegment[] = []
+  for (const part of parts) {
+    if (part === SHADOW_PATH_MARKER || part === IFRAME_PATH_MARKER) {
+      segments.push(part)
+      continue
+    }
+    if (!/^\d+$/.test(part)) return null
+    segments.push(Number(part))
+  }
+  // Markers must be followed by a child index (`body.0.$s.1`), never trailing alone.
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]
+    if (segment !== SHADOW_PATH_MARKER && segment !== IFRAME_PATH_MARKER) continue
+    if (typeof segments[i + 1] !== 'number') return null
+  }
+  return segments
 }
 
 export function isIgnoredDomTag(localName: string): boolean {

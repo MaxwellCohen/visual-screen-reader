@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { auditAxTree, auditIssueSummary, type AuditIssue } from '../lib/ax-tree-audit'
   import AxTreeJsonView from '../lib/AxTreeJsonView.svelte'
   import { axTreeToJsonString } from '../lib/flatten-ax-tree-json'
   import AxTreeReaderView from '../lib/AxTreeReaderView.svelte'
   import type { AxTreeNode } from '../shared/ax-tree'
   import { getSpeakableLabel, indexAxTreeNodes } from '../lib/ax-tree-speech'
   import {
+    PANEL_VIEW_KEY,
     sidePanelPortName,
     USE_CDP_KEY,
     type AxTreeResultMessage,
     type BackgroundResponse,
     type GetAxTreeMessage,
+    type HighlightDomNodeMessage,
     type SidePanelPushMessage,
   } from '../shared/messages'
 
@@ -28,6 +31,18 @@
   let source = $state<'cdp' | 'dom' | null>(null)
   let cdpError = $state<string | null>(null)
   let view: 'tree' | 'raw' = $state('tree')
+  let viewReady = $state(false)
+
+  function isPanelView(value: unknown): value is 'tree' | 'raw' {
+    return value === 'tree' || value === 'raw'
+  }
+
+  function setView(next: 'tree' | 'raw'): void {
+    view = next
+    copyFeedback = null
+    if (next === 'tree') syncReaderSnapshot()
+    if (viewReady) void chrome.storage.local.set({ [PANEL_VIEW_KEY]: next })
+  }
   let copyFeedback = $state<string | null>(null)
   let readerView: { getHtml: () => string } | undefined = $state()
   let copyFeedbackTimeout: ReturnType<typeof setTimeout> | undefined
@@ -65,6 +80,29 @@
   const focusedLabel = $derived(
     focusedNode ? getSpeakableLabel(focusedNode) ?? focusedNode.role ?? 'Element' : null,
   )
+  const audit = $derived(roots ? auditAxTree(roots) : null)
+  const auditSummary = $derived(audit ? auditIssueSummary(audit) : '')
+
+  function jumpToIssue(issue: AuditIssue): void {
+    setView('tree')
+    focusedNodeId = issue.focusId
+    readerFocusedNodeId = issue.focusId
+    void highlightPageNode(issue.focusId)
+  }
+
+  async function highlightPageNode(nodeId: string): Promise<void> {
+    if (windowId == null || (nodeId !== 'body' && !nodeId.startsWith('body.'))) return
+    const request: HighlightDomNodeMessage = {
+      type: 'HIGHLIGHT_DOM_NODE',
+      windowId,
+      nodeId,
+    }
+    try {
+      await chrome.runtime.sendMessage(request)
+    } catch {
+      // Content script may be missing on restricted pages or before reload.
+    }
+  }
 
   function showCopyFeedback(message: string): void {
     copyFeedback = message
@@ -214,7 +252,10 @@
       const win = await chrome.windows.getCurrent()
       if (win.id == null || disposed) return
       windowId = win.id
-      if (cdpSupported) useCdp = (await chrome.storage.local.get(USE_CDP_KEY))[USE_CDP_KEY] === true
+      const stored = await chrome.storage.local.get([USE_CDP_KEY, PANEL_VIEW_KEY])
+      if (cdpSupported) useCdp = stored[USE_CDP_KEY] === true
+      if (isPanelView(stored[PANEL_VIEW_KEY])) view = stored[PANEL_VIEW_KEY]
+      viewReady = true
       connect()
       await captureTree()
     })()
@@ -237,7 +278,14 @@
         {#if live}
           <span class="live-badge" title="Listening for DOM, navigation, and tab changes">Live</span>
         {/if}
-        <button type="button" class="refresh-btn" onclick={() => captureTree()} disabled={loading}>
+        <button
+          type="button"
+          class="refresh-btn"
+          onclick={() => captureTree()}
+          disabled={loading}
+          aria-busy={loading}
+          aria-label={loading ? 'Refreshing accessibility tree' : 'Refresh accessibility tree'}
+        >
           {loading ? '…' : 'Refresh'}
         </button>
       </div>
@@ -252,6 +300,16 @@
 
     {#if error}
       <p class="error" role="alert">{error}</p>
+    {:else if loading && !roots}
+      <p class="status" aria-live="polite">Capturing accessibility tree…</p>
+    {:else if !roots}
+      <p class="status">Open a normal web page (`http`/`https`), then click Refresh.</p>
+    {/if}
+
+    {#if cdpError}
+      <p class="warn" role="status" title={cdpError}>
+        CDP failed — showing DOM fallback. {cdpError}
+      </p>
     {/if}
 
     {#if roots}
@@ -270,11 +328,7 @@
             type="button"
             class:active={view === 'tree'}
             aria-pressed={view === 'tree'}
-            onclick={() => {
-              view = 'tree'
-              copyFeedback = null
-              syncReaderSnapshot()
-            }}
+            onclick={() => setView('tree')}
           >
             Reader
           </button>
@@ -282,24 +336,47 @@
             type="button"
             class:active={view === 'raw'}
             aria-pressed={view === 'raw'}
-            onclick={() => {
-              view = 'raw'
-              copyFeedback = null
-            }}
+            onclick={() => setView('raw')}
           >
             JSON
           </button>
         </div>
         {#if view === 'tree'}
-          <button type="button" class="copy-btn" onclick={() => void copyScreenReaderHtml()}>
+          <button
+            type="button"
+            class="copy-btn"
+            onclick={() => void copyScreenReaderHtml()}
+            aria-live="polite"
+          >
             {copyFeedback ?? 'Copy HTML'}
           </button>
         {:else}
-          <button type="button" class="copy-btn" onclick={() => void copyRawJson()}>
+          <button
+            type="button"
+            class="copy-btn"
+            onclick={() => void copyRawJson()}
+            aria-live="polite"
+          >
             {copyFeedback ?? 'Copy JSON'}
           </button>
         {/if}
       </div>
+
+      {#if audit && audit.issues.length > 0}
+        <details class="audit">
+          <summary class="audit-summary">{auditSummary}</summary>
+          <ul class="audit-list">
+            {#each audit.issues as issue, index (`${issue.kind}:${issue.focusId}:${index}`)}
+              <li>
+                <button type="button" class="audit-item" onclick={() => jumpToIssue(issue)}>
+                  <span class="audit-kind">{issue.kind.replaceAll('-', ' ')}</span>
+                  <span class="audit-label">{issue.label}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
     {/if}
   </header>
 
@@ -320,6 +397,11 @@
             bind:this={readerView}
             roots={readerRoots}
             focusedNodeId={readerFocusedNodeId}
+            onSelectNode={(nodeId) => {
+              focusedNodeId = nodeId
+              readerFocusedNodeId = nodeId
+              void highlightPageNode(nodeId)
+            }}
           />
         {/if}
       </div>
@@ -397,13 +479,41 @@
     background: color-mix(in srgb, var(--bg) 75%, var(--text-h));
   }
 
+  .refresh-btn:focus-visible,
+  .copy-btn:focus-visible,
+  .tabs button:focus-visible,
+  .audit-item:focus-visible,
+  .cdp-toggle:focus-within {
+    outline: 2px solid color-mix(in srgb, var(--accent, #aa3bff) 80%, transparent);
+    outline-offset: 2px;
+  }
+
   button[type='button']:disabled {
     opacity: 0.6;
     cursor: not-allowed;
   }
 
   .error {
-    color: #b00020;
+    color: var(--danger, #b00020);
+    font-size: 0.75rem;
+    margin: 0.25rem 0 0;
+  }
+
+  .warn {
+    color: var(--warn, #9a3412);
+    font-size: 0.75rem;
+    margin: 0.25rem 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+
+  .status {
+    color: var(--text);
     font-size: 0.75rem;
     margin: 0.25rem 0 0;
   }
@@ -462,6 +572,57 @@
     justify-content: space-between;
     gap: 0.35rem;
     margin-top: 0.35rem;
+  }
+
+  .audit {
+    margin-top: 0.35rem;
+    font-size: 0.6875rem;
+  }
+
+  .audit-summary {
+    cursor: pointer;
+    color: color-mix(in srgb, #b45309 85%, var(--text-h));
+    font-weight: 600;
+  }
+
+  .audit-list {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding: 0;
+    max-height: 6.5rem;
+    overflow: auto;
+  }
+
+  .audit-item {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    color: var(--text-h);
+    background: transparent;
+    border: 0;
+    border-radius: 3px;
+    padding: 0.15rem 0.25rem;
+    cursor: pointer;
+  }
+
+  .audit-item:hover {
+    background: color-mix(in srgb, var(--text-h) 8%, transparent);
+  }
+
+  .audit-kind {
+    flex-shrink: 0;
+    text-transform: capitalize;
+    color: color-mix(in srgb, #b45309 85%, var(--text-h));
+  }
+
+  .audit-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
   }
 
   .results {

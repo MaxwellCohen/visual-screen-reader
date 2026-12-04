@@ -35,6 +35,24 @@ export type DomFocusChangedMessage = {
 /** Tells a content script whether the side panel is open for its tab. */
 export type SetWatchingMessage = { type: 'SET_WATCHING'; watching: boolean }
 
+/** Side panel → background: flash/focus the element for a body-relative DOM path. */
+export type HighlightDomNodeMessage = {
+  type: 'HIGHLIGHT_DOM_NODE'
+  windowId: number
+  nodeId: string
+}
+
+/** Background → content: flash/focus the element for a body-relative DOM path. */
+export type HighlightDomNodeContentMessage = {
+  type: 'HIGHLIGHT_DOM_NODE'
+  nodeId: string
+}
+
+export type HighlightDomNodeResultMessage = {
+  type: 'HIGHLIGHT_DOM_NODE_RESULT'
+  ok: boolean
+}
+
 /**
  * Side panels hold a long-lived port named `${SIDE_PANEL_PORT_PREFIX}${windowId}`.
  * The port scopes pushes to one window and its disconnect is the reliable "panel closed" signal.
@@ -43,6 +61,12 @@ export const SIDE_PANEL_PORT_PREFIX = 'sidepanel:'
 
 /** chrome.storage.local key: use CDP when true (default off, DOM-only). */
 export const USE_CDP_KEY = 'useCdp'
+
+/** chrome.storage.local key: last side-panel view (`tree` | `raw`). */
+export const PANEL_VIEW_KEY = 'panelView'
+
+/** chrome.storage.local key: last reader filter (`all` | `headings` | …). */
+export const READER_FILTER_KEY = 'readerFilter'
 
 export function sidePanelPortName(windowId: number): string {
   return `${SIDE_PANEL_PORT_PREFIX}${windowId}`
@@ -85,12 +109,16 @@ export type BackgroundResponse = AxTreeResultMessage | AxTreeErrorMessage
 /** Messages the background pushes to a side panel over its port. */
 export type SidePanelPushMessage = BackgroundResponse | AxTreeFocusMessage
 
-export type ContentRequest = GetDomAxTreeMessage | GetDomFocusMessage | SetWatchingMessage
+export type ContentRequest =
+  | GetDomAxTreeMessage
+  | GetDomFocusMessage
+  | SetWatchingMessage
+  | HighlightDomNodeContentMessage
 
-export type ContentResponse = DomAxTreeResultMessage
+export type ContentResponse = DomAxTreeResultMessage | HighlightDomNodeResultMessage
 
 export type ContentFocusResponse = DomFocusResultMessage
 
 export type ContentToBackgroundMessage = DomAxTreeUpdatedMessage | DomFocusChangedMessage
 
-export type SidePanelToBackgroundMessage = GetAxTreeMessage
+export type SidePanelToBackgroundMessage = GetAxTreeMessage | HighlightDomNodeMessage

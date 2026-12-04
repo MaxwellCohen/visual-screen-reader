@@ -1,8 +1,10 @@
 :root {
-  --text: #6b6375;
+  --text: #5c5566;
   --text-h: #08060d;
   --bg: #fff;
-  --accent: #aa3bff;
+  --accent: #8b2fd6;
+  --danger: #b00020;
+  --warn: #9a3412;
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
 
   font: 16px/1.4 var(--sans);
@@ -12,10 +14,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #9ca3af;
+    --text: #b0b6c0;
     --text-h: #f3f4f6;
     --bg: #16171d;
     --accent: #c084fc;
+    --danger: #f87171;
+    --warn: #fdba74;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .ax-speech-output :is(.sr-line),
+  .reader-search-input,
+  .refresh-btn,
+  .copy-btn {
+    transition: none;
   }
 }
 

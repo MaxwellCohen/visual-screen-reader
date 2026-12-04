@@ -1,28 +1,72 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import type { AxTreeNode } from '../shared/ax-tree'
+  import { READER_FILTER_KEY } from '../shared/messages'
   import AxTreeReaderLine from './AxTreeReaderLine.svelte'
   import {
+    countReaderLinesByFilter,
+    filterReaderTree,
+    findMatchingReaderLineIndexes,
+    findNextSearchMatchIndex,
+    findReaderJumpIndex,
     findVisibleLineRange,
     flattenAxTreeForReader,
+    isReaderFilter,
+    READER_FILTERS,
+    READER_JUMP_KEYS,
     readerLinesToHtml,
     resolveFocusedReaderLineIndex,
     VIRTUALIZE_LINE_THRESHOLD,
+    type ReaderFilter,
   } from './flatten-ax-tree-reader'
 
   let {
     roots,
     focusedNodeId = null,
+    onSelectNode = undefined,
   }: {
     roots: AxTreeNode[]
     focusedNodeId?: string | null
+    /** Fired when the user clicks a reader line (body-relative DOM path). */
+    onSelectNode?: (nodeId: string) => void
   } = $props()
 
   let container: HTMLDivElement | undefined = $state()
   let scrollTop = $state(0)
   let viewportHeight = $state(0)
 
-  const flattened = $derived(flattenAxTreeForReader(roots))
+  let filter = $state<ReaderFilter>('all')
+  let filterReady = $state(false)
+  let searchQuery = $state('')
+  let searchInput: HTMLInputElement | undefined = $state()
+
+  onMount(() => {
+    void (async () => {
+      try {
+        const stored = (await chrome.storage.local.get(READER_FILTER_KEY))[READER_FILTER_KEY]
+        if (isReaderFilter(stored)) filter = stored
+      } catch {
+        // storage may be unavailable in tests / restricted contexts
+      } finally {
+        filterReady = true
+      }
+    })()
+  })
+
+  const fullTree = $derived(flattenAxTreeForReader(roots))
+  const filterCounts = $derived(countReaderLinesByFilter(fullTree))
+  const flattened = $derived(filterReaderTree(fullTree, filter))
+  const activeFilterLabel = $derived(
+    READER_FILTERS.find((option) => option.value === filter)?.label.toLowerCase() ?? '',
+  )
+  const focusedLineIndex = $derived(resolveFocusedReaderLineIndex(flattened, focusedNodeId))
+  const matchIndexes = $derived(findMatchingReaderLineIndexes(flattened.lines, searchQuery))
+  const matchIndexSet = $derived(new Set(matchIndexes))
+  const activeMatchOrdinal = $derived.by(() => {
+    if (focusedLineIndex == null || matchIndexes.length === 0) return 0
+    const at = matchIndexes.indexOf(focusedLineIndex)
+    return at >= 0 ? at + 1 : 0
+  })
   const useVirtual = $derived(flattened.lines.length > VIRTUALIZE_LINE_THRESHOLD)
 
   const visibleRange = $derived.by(() => {
@@ -34,15 +78,131 @@
     flattened.lines.slice(visibleRange.start, visibleRange.end),
   )
 
-  const focusedLineIndex = $derived(resolveFocusedReaderLineIndex(flattened, focusedNodeId))
-
   export function getHtml(): string {
     return readerLinesToHtml(flattened.lines)
+  }
+
+  function resetScroll(): void {
+    if (container) container.scrollTop = 0
+    scrollTop = 0
+  }
+
+  function onFilterChange(event: Event): void {
+    const value = (event.currentTarget as HTMLSelectElement).value
+    if (!isReaderFilter(value)) return
+    filter = value
+    resetScroll()
+    if (filterReady) {
+      void chrome.storage.local.set({ [READER_FILTER_KEY]: value })
+    }
   }
 
   function onScroll(): void {
     if (!container) return
     scrollTop = container.scrollTop
+  }
+
+  function nodeIdFromEventTarget(target: EventTarget | null): string | null {
+    if (!(target instanceof Element)) return null
+    return target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId ?? null
+  }
+
+  function onLineClick(event: MouseEvent): void {
+    if (!onSelectNode) return
+    const nodeId = nodeIdFromEventTarget(event.target)
+    if (nodeId) onSelectNode(nodeId)
+  }
+
+  function selectLineIndex(lineIndex: number): void {
+    const focusId = flattened.lines[lineIndex]?.focusId
+    if (!focusId || !onSelectNode) return
+    onSelectNode(focusId)
+  }
+
+  function clearSearch(): void {
+    searchQuery = ''
+  }
+
+  function jumpSearch(direction: 1 | -1): void {
+    const next = findNextSearchMatchIndex(matchIndexes, focusedLineIndex, direction)
+    if (next == null) return
+    selectLineIndex(next)
+    container?.focus()
+  }
+
+  function onSearchKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      clearSearch()
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      jumpSearch(event.shiftKey ? -1 : 1)
+      return
+    }
+    if ((event.key === 'f' || event.key === 'F') && (event.ctrlKey || event.metaKey)) {
+      // Keep focus in the search field when the panel handles find.
+      event.preventDefault()
+    }
+  }
+
+  function onLineKeydown(event: KeyboardEvent): void {
+    if (event.target instanceof HTMLSelectElement) return
+    if (event.target instanceof HTMLInputElement) return
+
+    if ((event.key === 'f' || event.key === 'F') && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      searchInput?.focus()
+      searchInput?.select()
+      return
+    }
+
+    if (!onSelectNode) return
+
+    if (event.key === 'Escape' && searchQuery) {
+      event.preventDefault()
+      clearSearch()
+      searchInput?.focus()
+      return
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (event.key === 'Enter' && matchIndexes.length > 0 && (event.shiftKey || searchQuery.trim())) {
+        event.preventDefault()
+        jumpSearch(event.shiftKey ? -1 : 1)
+        return
+      }
+      const nodeId = nodeIdFromEventTarget(event.target)
+      if (!nodeId) return
+      event.preventDefault()
+      onSelectNode(nodeId)
+      return
+    }
+
+    const from = focusedLineIndex ?? (event.shiftKey ? flattened.lines.length : -1)
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (flattened.lines.length === 0) return
+      event.preventDefault()
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      const next =
+        focusedLineIndex == null
+          ? direction === 1
+            ? 0
+            : flattened.lines.length - 1
+          : (focusedLineIndex + direction + flattened.lines.length) % flattened.lines.length
+      selectLineIndex(next)
+      return
+    }
+
+    if (event.key.length !== 1 || event.altKey || event.ctrlKey || event.metaKey) return
+    const kinds = READER_JUMP_KEYS[event.key.toLowerCase()]
+    if (!kinds) return
+    const next = findReaderJumpIndex(flattened.lines, from, kinds, event.shiftKey ? -1 : 1)
+    if (next == null) return
+    event.preventDefault()
+    selectLineIndex(next)
   }
 
   function observeViewport(node: HTMLDivElement): { destroy: () => void } {
@@ -91,28 +251,232 @@
   })
 </script>
 
-<div
-  class="ax-speech-output"
-  bind:this={container}
-  onscroll={onScroll}
-  use:observeViewport
->
-  <div class:virtual-track={useVirtual} style:height={useVirtual ? `${flattened.totalHeight}px` : undefined}>
-    <div
-      class:virtual-window={useVirtual}
-      style:transform={useVirtual ? `translateY(${flattened.lineOffsets[visibleRange.start]}px)` : undefined}
-    >
-      {#each visibleLines as line, index (`${visibleRange.start + index}`)}
-        <AxTreeReaderLine
-          {line}
-          focused={focusedLineIndex != null && focusedLineIndex === visibleRange.start + index}
-        />
-      {/each}
+<div class="ax-reader">
+  <div class="reader-toolbar">
+    <label class="reader-filter">
+      Show
+      <select value={filter} onchange={onFilterChange}>
+        {#each READER_FILTERS as option (option.value)}
+          <option value={option.value}>{option.label} ({filterCounts[option.value]})</option>
+        {/each}
+      </select>
+    </label>
+    <p class="reader-keys" title="Focus the list, then use these keys (Shift reverses). ⌘/Ctrl+F searches.">
+      H headings · K links · B buttons · F forms · D landmarks
+    </p>
+  </div>
+
+  <div class="reader-search">
+    <label class="reader-search-label" for="reader-search-input">Find</label>
+    <input
+      id="reader-search-input"
+      bind:this={searchInput}
+      class="reader-search-input"
+      type="search"
+      placeholder="Name, role, or note"
+      autocomplete="off"
+      spellcheck="false"
+      value={searchQuery}
+      oninput={(event) => {
+        searchQuery = event.currentTarget.value
+      }}
+      onkeydown={onSearchKeydown}
+    />
+    {#if searchQuery.trim()}
+      <span class="reader-search-count" aria-live="polite">
+        {#if matchIndexes.length === 0}
+          No matches
+        {:else if activeMatchOrdinal > 0}
+          {activeMatchOrdinal} / {matchIndexes.length}
+        {:else}
+          {matchIndexes.length} matches
+        {/if}
+      </span>
+      <button
+        type="button"
+        class="reader-search-btn"
+        onclick={() => jumpSearch(-1)}
+        disabled={matchIndexes.length === 0}
+        aria-label="Previous match"
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        class="reader-search-btn"
+        onclick={() => jumpSearch(1)}
+        disabled={matchIndexes.length === 0}
+        aria-label="Next match"
+      >
+        ↓
+      </button>
+      <button type="button" class="reader-search-btn" onclick={clearSearch} aria-label="Clear search">
+        ×
+      </button>
+    {/if}
+  </div>
+
+  <!-- Interactive region: click/keyboard select lines and jump keys (not a native listbox). -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    class="ax-speech-output"
+    class:selectable={onSelectNode != null}
+    class:searching={searchQuery.trim().length > 0}
+    role="region"
+    tabindex="-1"
+    aria-label="Screen reader view. Use Find or H K B F D to jump."
+    bind:this={container}
+    onscroll={onScroll}
+    onclick={onLineClick}
+    onkeydown={onLineKeydown}
+    use:observeViewport
+  >
+    {#if flattened.lines.length === 0}
+      <p class="reader-empty">No {activeFilterLabel} on this page.</p>
+    {:else if searchQuery.trim() && matchIndexes.length === 0}
+      <p class="reader-empty">No lines match “{searchQuery.trim()}”.</p>
+    {/if}
+    <div class:virtual-track={useVirtual} style:height={useVirtual ? `${flattened.totalHeight}px` : undefined}>
+      <div
+        class:virtual-window={useVirtual}
+        style:transform={useVirtual ? `translateY(${flattened.lineOffsets[visibleRange.start]}px)` : undefined}
+      >
+        {#each visibleLines as line, index (`${visibleRange.start + index}`)}
+          {@const lineIndex = visibleRange.start + index}
+          <AxTreeReaderLine
+            {line}
+            focused={focusedLineIndex != null && focusedLineIndex === lineIndex}
+            searchMatch={matchIndexSet.has(lineIndex)}
+            searchCurrent={focusedLineIndex === lineIndex && matchIndexSet.has(lineIndex)}
+          />
+        {/each}
+      </div>
     </div>
   </div>
 </div>
 
 <style>
+  .ax-reader {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .reader-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.75rem;
+  }
+
+  .reader-filter {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.6875rem;
+    color: var(--text);
+  }
+
+  .reader-keys {
+    margin: 0;
+    font-size: 0.625rem;
+    color: var(--text);
+    opacity: 0.85;
+  }
+
+  .reader-search {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .reader-search-label {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+    color: var(--text);
+  }
+
+  .reader-search-input {
+    flex: 1 1 8rem;
+    min-width: 0;
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--text-h);
+    background: color-mix(in srgb, var(--bg) 92%, var(--text-h));
+    border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+    border-radius: 3px;
+    padding: 0.15rem 0.35rem;
+  }
+
+  .reader-search-input:focus {
+    outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+    outline-offset: 1px;
+  }
+
+  .reader-search-count {
+    flex-shrink: 0;
+    font-size: 0.625rem;
+    color: var(--text);
+    min-width: 4.5rem;
+    text-align: right;
+  }
+
+  .reader-search-btn {
+    flex-shrink: 0;
+    font: inherit;
+    font-size: 0.75rem;
+    line-height: 1;
+    min-width: 1.4rem;
+    padding: 0.15rem 0.3rem;
+    cursor: pointer;
+    color: var(--text-h);
+    background: color-mix(in srgb, var(--bg) 88%, var(--text-h));
+    border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+    border-radius: 3px;
+  }
+
+  .reader-search-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .reader-search-btn:focus-visible,
+  .reader-search-input:focus-visible,
+  .reader-filter select:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+    outline-offset: 1px;
+  }
+
+  @media (max-width: 360px) {
+    .reader-keys {
+      display: none;
+    }
+
+    .reader-search-count {
+      min-width: 0;
+    }
+  }
+
+  .reader-filter select {
+    font: inherit;
+    color: var(--text-h);
+    background: color-mix(in srgb, var(--bg) 92%, var(--text-h));
+    border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+    border-radius: 3px;
+    padding: 0.1rem 0.25rem;
+  }
+
+  .reader-empty {
+    margin: 0;
+    padding: 0.4rem;
+    font-style: italic;
+    color: var(--text);
+  }
+
   .ax-speech-output {
     font-family: system-ui, sans-serif;
     font-size: 0.8125rem;
@@ -123,9 +487,19 @@
     border-radius: 8px;
     padding: 0.4rem;
     overflow: auto;
-    max-height: 70vh;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--text) 40%, transparent) transparent;
+  }
+
+  .ax-speech-output.selectable :global(.sr-line) {
+    cursor: pointer;
+  }
+
+  .ax-speech-output.searching :global(.sr-line:not(.sr-search-match)) {
+    opacity: 0.38;
   }
 
   .virtual-track {
@@ -156,7 +530,10 @@
   .ax-speech-output :global(.sr-line.sr-button:hover),
   .ax-speech-output :global(.sr-line.sr-control:hover),
   .ax-speech-output :global(.sr-line.sr-listitem:hover),
-  .ax-speech-output :global(.sr-line.sr-landmark:hover) {
+  .ax-speech-output :global(.sr-line.sr-landmark:hover),
+  .ax-speech-output :global(.sr-line.sr-table:hover),
+  .ax-speech-output :global(.sr-line.sr-row:hover),
+  .ax-speech-output :global(.sr-line.sr-cell:hover) {
     background: color-mix(in srgb, var(--text-h) 7%, transparent);
   }
 
@@ -202,6 +579,12 @@
   .ax-speech-output :global(.sr-pill-state) {
     background: color-mix(in srgb, var(--text) 16%, transparent);
     color: var(--text);
+  }
+
+  .ax-speech-output :global(.sr-pill-warn) {
+    font-weight: 600;
+    background: color-mix(in srgb, #d97706 18%, transparent);
+    color: color-mix(in srgb, #b45309 85%, var(--text-h));
   }
 
   .ax-speech-output :global(.sr-pill-desc) {
@@ -351,5 +734,15 @@
     outline-offset: 1px;
     border-radius: 5px;
     background: color-mix(in srgb, #3b82f6 14%, transparent);
+  }
+
+  .ax-speech-output :global(.sr-search-match) {
+    box-shadow: inset 3px 0 0 color-mix(in srgb, #ca8a04 80%, transparent);
+    background: color-mix(in srgb, #ca8a04 12%, transparent);
+  }
+
+  .ax-speech-output :global(.sr-search-current) {
+    box-shadow: inset 3px 0 0 #ca8a04;
+    background: color-mix(in srgb, #ca8a04 22%, transparent);
   }
 </style>
