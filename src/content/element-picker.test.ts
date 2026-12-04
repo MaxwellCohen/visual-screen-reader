@@ -1,11 +1,7 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  isElementPickerActive,
-  startElementPicker,
-  stopElementPicker,
-} from './element-picker'
+import { isElementPickerActive, startElementPicker, stopElementPicker } from './element-picker'
 
 describe('element picker', () => {
   afterEach(() => {
@@ -55,5 +51,18 @@ describe('element picker', () => {
     expect(onPicked).not.toHaveBeenCalled()
     expect(onCancel).toHaveBeenCalledOnce()
     expect(isElementPickerActive()).toBe(false)
+  })
+
+  it('keeps picking when the click does not resolve to a path', () => {
+    const onPicked = vi.fn()
+    startElementPicker(onPicked)
+    const original = document.elementFromPoint.bind(document)
+    document.elementFromPoint = () => document.documentElement
+    window.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 1, clientY: 1 }),
+    )
+    document.elementFromPoint = original
+    expect(onPicked).not.toHaveBeenCalled()
+    expect(isElementPickerActive()).toBe(true)
   })
 })

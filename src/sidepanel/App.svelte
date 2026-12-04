@@ -126,6 +126,11 @@
   }
 
   function applyPickedNode(nodeId: string): void {
+    // Only accept body-relative paths from the content script.
+    if (nodeId !== 'body' && !nodeId.startsWith('body.')) {
+      picking = false
+      return
+    }
     picking = false
     setView('tree')
     focusedNodeId = nodeId

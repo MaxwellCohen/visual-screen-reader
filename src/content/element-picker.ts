@@ -69,9 +69,11 @@ function onPointerDown(event: PointerEvent): void {
 
   const el = elementFromPointIgnoringOverlay(event.clientX, event.clientY)
   const nodeId = el ? getAxTreeNodeIdForElement(el) : null
+  // Stay in pick mode when the click does not resolve to a tree path (e.g. <html>).
+  if (!nodeId) return
   const handler = onPicked
   stopElementPicker()
-  if (nodeId && handler) handler(nodeId)
+  handler?.(nodeId)
 }
 
 function onKeyDown(event: KeyboardEvent): void {
@@ -125,6 +127,7 @@ export function stopElementPicker(): void {
   window.removeEventListener('keydown', onKeyDown, true)
   overlay?.remove()
   overlay = null
+  document.getElementById(STYLE_ID)?.remove()
   // Handlers are cleared here; callers that need them after stop must
   // snapshot before invoking stop (Escape / click paths do this).
   onPicked = null
