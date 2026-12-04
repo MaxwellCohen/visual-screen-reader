@@ -9,12 +9,42 @@ import {
   walkIndexedChildren,
 } from '../shared/dom-indexing'
 
+const BUTTON_INPUT_TYPES = new Set(['button', 'submit', 'reset', 'image'])
+
+/** Roles whose accessible name comes from their text content (WAI-ARIA "name from content"). */
+const NAME_FROM_CONTENT_ROLES = new Set([
+  'button',
+  'link',
+  'heading',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'treeitem',
+  'checkbox',
+  'radio',
+  'switch',
+])
+
+/** `<header>`/`<footer>` are only page landmarks outside sectioning content. */
+function isScopedToSection(el: Element): boolean {
+  return el.parentElement?.closest('article, aside, main, nav, section') != null
+}
+
+function hasAuthorLabel(el: Element): boolean {
+  return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || el.hasAttribute('title')
+}
+
 function getImplicitRole(el: Element): string {
   const tag = el.tagName.toLowerCase()
 
   if (tag === 'a' && el.hasAttribute('href')) return 'link'
-  if (tag === 'button') return 'button'
-  if (tag === 'select') return 'combobox'
+  if (tag === 'button' || tag === 'summary') return 'button'
+  if (tag === 'select' && el instanceof HTMLSelectElement) {
+    return el.multiple || el.size > 1 ? 'listbox' : 'combobox'
+  }
+  if (tag === 'option') return 'option'
   if (tag === 'textarea') return 'textbox'
   if (tag === 'img') return 'image'
   if (/^h[1-6]$/.test(tag)) return 'heading'
@@ -23,8 +53,14 @@ function getImplicitRole(el: Element): string {
   if (tag === 'li') return 'listitem'
   if (tag === 'nav') return 'navigation'
   if (tag === 'main') return 'main'
-  if (tag === 'header') return 'banner'
-  if (tag === 'footer') return 'contentinfo'
+  if (tag === 'aside') return 'complementary'
+  if (tag === 'article') return 'article'
+  if (tag === 'section') return hasAuthorLabel(el) ? 'region' : 'generic'
+  if (tag === 'search') return 'search'
+  if (tag === 'dialog') return 'dialog'
+  if (tag === 'hr') return 'separator'
+  if (tag === 'header') return isScopedToSection(el) ? 'generic' : 'banner'
+  if (tag === 'footer') return isScopedToSection(el) ? 'generic' : 'contentinfo'
   if (tag === 'form') return 'form'
   if (tag === 'table') return 'table'
   if (tag === 'tr') return 'row'
@@ -34,18 +70,30 @@ function getImplicitRole(el: Element): string {
     const type = el.type || 'text'
     if (type === 'checkbox') return 'checkbox'
     if (type === 'radio') return 'radio'
-    if (type === 'button' || type === 'submit' || type === 'reset') return 'button'
+    if (BUTTON_INPUT_TYPES.has(type)) return 'button'
+    if (type === 'search') return 'searchbox'
+    if (type === 'range') return 'slider'
+    if (type === 'number') return 'spinbutton'
     return 'textbox'
   }
 
   return 'generic'
 }
 
+/** Hidden form inputs (e.g. CSRF tokens) are never exposed to assistive technology. */
+function isHiddenInput(el: Element): boolean {
+  return el instanceof HTMLInputElement && el.type === 'hidden'
+}
+
+function collapsedText(el: Element): string | undefined {
+  return el.textContent?.replace(/\s+/g, ' ').trim() || undefined
+}
+
 function getRole(el: Element): string {
   return el.getAttribute('role')?.trim() || getImplicitRole(el)
 }
 
-function getAccessibleName(el: Element): string | undefined {
+function getAccessibleName(el: Element, role: string): string | undefined {
   const labelledBy = el.getAttribute('aria-labelledby')
   if (labelledBy) {
     const parts = labelledBy
@@ -58,17 +106,28 @@ function getAccessibleName(el: Element): string | undefined {
   const ariaLabel = el.getAttribute('aria-label')?.trim()
   if (ariaLabel) return ariaLabel
 
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    const fromLabel = el.labels?.[0]?.textContent?.trim()
+  if (
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement
+  ) {
+    const fromLabel = el.labels?.[0] ? collapsedText(el.labels[0]) : undefined
     if (fromLabel) return fromLabel
+  }
+
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     if (el.placeholder) return el.placeholder
-    if (el.type !== 'password' && el.value) return el.value
+    // A typed-in value is not a label: only button-like inputs are named by it.
+    if (el instanceof HTMLInputElement && BUTTON_INPUT_TYPES.has(el.type)) {
+      if (el.value) return el.value
+      if (el.alt) return el.alt.trim()
+    }
   }
 
   if (el instanceof HTMLImageElement && el.alt) return el.alt.trim()
 
-  if (el instanceof HTMLAnchorElement || el instanceof HTMLButtonElement) {
-    const text = el.textContent?.trim()
+  if (NAME_FROM_CONTENT_ROLES.has(role)) {
+    const text = collapsedText(el)
     if (text) return text
   }
 
@@ -128,14 +187,26 @@ function getNodeStates(el: Element): Record<string, boolean | string> | undefine
     if ('readOnly' in el && el.readOnly) states.readOnly = true
   }
 
-  if (el instanceof HTMLInputElement) {
-    if (el.checked) states.checked = true
+  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+    states.checked = el.checked
     if (el.indeterminate) states.indeterminate = true
+  } else {
+    const checked = el.getAttribute('aria-checked')
+    if (checked === 'true' || checked === 'false') states.checked = checked === 'true'
+    else if (checked === 'mixed') states.indeterminate = true
+  }
+
+  if (el instanceof HTMLOptionElement) {
+    states.selected = el.selected
   }
 
   if (el instanceof HTMLDetailsElement) {
     states.expanded = el.open
   }
+
+  if (el.getAttribute('aria-disabled') === 'true') states.disabled = true
+  if (el.getAttribute('aria-required') === 'true') states.required = true
+  if (el.getAttribute('aria-readonly') === 'true') states.readOnly = true
 
   const expanded = el.getAttribute('aria-expanded')
   if (expanded === 'true' || expanded === 'false') states.expanded = expanded === 'true'
@@ -177,6 +248,11 @@ function getNodeContent(el: Element): string | undefined {
     if (value) return value
   }
 
+  if (el instanceof HTMLSelectElement) {
+    const selected = Array.from(el.selectedOptions, (option) => option.text.trim()).filter(Boolean)
+    return selected.length > 0 ? selected.join(', ') : undefined
+  }
+
   const directText: string[] = []
   for (const child of el.childNodes) {
     if (child.nodeType !== Node.TEXT_NODE) continue
@@ -196,7 +272,7 @@ function getNodeContent(el: Element): string | undefined {
 function walkElement(el: Element, nodeId: string): AxTreeNode | null {
   const tag = el.tagName.toLowerCase()
   const hidden = isElementHiddenByAttribute(el)
-  if (isExcludedBeforeChildren(tag, hidden)) return null
+  if (isExcludedBeforeChildren(tag, hidden) || isHiddenInput(el)) return null
 
   const ariaHidden = isAriaHiddenTrue(el.getAttribute('aria-hidden'))
   const { results: children, hasIncludedChild } = walkIndexedChildren(
@@ -208,7 +284,7 @@ function walkElement(el: Element, nodeId: string): AxTreeNode | null {
   if (!shouldIncludeIndexedNode({ tag, hidden, ariaHidden, hasIncludedChild })) return null
 
   const role = getRole(el)
-  const name = getAccessibleName(el)
+  const name = getAccessibleName(el, role)
   const description = getAccessibleDescription(el)
   const content = getNodeContent(el)
   // Only leaves use textContent (see getSpeakableLabel); reading it on every
@@ -263,7 +339,7 @@ function nodeIdPathFromBody(el: Element): string | null {
 /** Whether an element would appear in the DOM-derived AX tree (without building it). */
 function elementIncludedInAxTree(el: Element): boolean {
   const tag = el.tagName.toLowerCase()
-  if (isExcludedBeforeChildren(tag, isElementHiddenByAttribute(el))) return false
+  if (isExcludedBeforeChildren(tag, isElementHiddenByAttribute(el)) || isHiddenInput(el)) return false
   // Only aria-hidden elements depend on their descendants; skip the subtree walk otherwise.
   if (!isAriaHiddenTrue(el.getAttribute('aria-hidden'))) return true
 

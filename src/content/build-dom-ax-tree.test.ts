@@ -77,6 +77,81 @@ describe('build-dom-ax-tree heuristics', () => {
     expect(getAxTreeNodeIdForElement(go)).toBe('body.0.0')
   })
 
+  it('maps sectioning, dialog and typed-input roles', () => {
+    document.body.innerHTML = `
+      <header>Site</header>
+      <article><header>Post header</header><footer>Post footer</footer></article>
+      <aside>Related</aside>
+      <section aria-label="Pricing">Plans</section>
+      <section>Untitled</section>
+      <dialog open>Hi</dialog>
+      <details><summary>More</summary></details>
+      <input type="search" />
+      <input type="range" />
+      <input type="number" />
+      <select multiple><option>A</option></select>
+    `
+
+    const tree = buildDomAxTree()
+    expect(findByRole(tree, 'banner')).toHaveLength(1)
+    expect(findByRole(tree, 'contentinfo')).toHaveLength(0)
+    expect(findByRole(tree, 'complementary')).toHaveLength(1)
+    expect(findByRole(tree, 'region')).toHaveLength(1)
+    expect(findByRole(tree, 'dialog')).toHaveLength(1)
+    expect(findByRole(tree, 'button')[0]?.name).toBe('More')
+    expect(findByRole(tree, 'searchbox')).toHaveLength(1)
+    expect(findByRole(tree, 'slider')).toHaveLength(1)
+    expect(findByRole(tree, 'spinbutton')).toHaveLength(1)
+    expect(findByRole(tree, 'listbox')).toHaveLength(1)
+    expect(findByRole(tree, 'option')[0]?.name).toBe('A')
+  })
+
+  it('names controls from content and labels, never from a typed-in value', () => {
+    document.body.innerHTML = `
+      <div role="tab">  Discover
+        now </div>
+      <h2><a href="/x">Read more</a></h2>
+      <input type="text" value="typed by user" />
+      <input type="submit" value="Send" />
+      <label for="size">Size</label>
+      <select id="size"><option>S</option><option selected>M</option></select>
+    `
+
+    const tree = buildDomAxTree()
+    expect(findByRole(tree, 'tab')[0]?.name).toBe('Discover now')
+    expect(findByRole(tree, 'heading')[0]?.name).toBe('Read more')
+    const textbox = findByRole(tree, 'textbox')[0]
+    expect(textbox?.name).toBeUndefined()
+    expect(textbox?.content).toBe('typed by user')
+    expect(findByRole(tree, 'button')[0]?.name).toBe('Send')
+    const select = findByRole(tree, 'combobox')[0]
+    expect(select?.name).toBe('Size')
+    expect(select?.content).toBe('M')
+  })
+
+  it('reports unchecked and ARIA states', () => {
+    document.body.innerHTML = `
+      <input type="checkbox" />
+      <div role="switch" aria-checked="true">Wi-Fi</div>
+      <div role="button" aria-disabled="true">Pay</div>
+      <input type="checkbox" aria-checked="true" />
+    `
+
+    const tree = buildDomAxTree()
+    const [plain, nativeWins] = findByRole(tree, 'checkbox')
+    expect(plain?.states?.checked).toBe(false)
+    expect(nativeWins?.states?.checked).toBe(false)
+    expect(findByRole(tree, 'switch')[0]?.states?.checked).toBe(true)
+    expect(findByRole(tree, 'button')[0]?.states?.disabled).toBe(true)
+  })
+
+  it('omits hidden inputs without shifting sibling paths', () => {
+    document.body.innerHTML = '<form><input type="hidden" name="csrf" value="secret" /><button>Go</button></form>'
+    const tree = buildDomAxTree()
+    expect(findByRole(tree, 'textbox')).toHaveLength(0)
+    expect(findByRole(tree, 'button')[0]?.nodeId).toBe('body.0.1')
+  })
+
   it('excludes hidden-attribute subtrees from indexing', () => {
     document.body.innerHTML = '<div hidden><button>Nope</button></div><p>Here</p>'
     const tree = buildDomAxTree()
