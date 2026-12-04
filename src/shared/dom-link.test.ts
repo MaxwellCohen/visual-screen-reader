@@ -44,6 +44,35 @@ describe('DOM Link', () => {
     expect(info.tagNames.get(3)).toBe('button')
   })
 
+  it('links open shadow roots under $s without shifting light-DOM indices', () => {
+    const info = { domNodeIds: new Map<number, string>(), tagNames: new Map<number, string>() }
+    linkBackendDomNodeIdsFromBody(
+      {
+        backendNodeId: 1,
+        localName: 'body',
+        children: [
+          {
+            backendNodeId: 2,
+            localName: 'div',
+            children: [{ backendNodeId: 3, localName: 'span' }],
+            shadowRoots: [
+              {
+                localName: '#document-fragment',
+                children: [{ backendNodeId: 4, nodeType: 1, localName: 'button' }],
+              },
+            ],
+          },
+          { backendNodeId: 5, localName: 'p' },
+        ],
+      },
+      info,
+    )
+
+    expect(info.domNodeIds.get(3)).toBe('body.0.0')
+    expect(info.domNodeIds.get(4)).toBe('body.0.$s.0')
+    expect(info.domNodeIds.get(5)).toBe('body.1')
+  })
+
   it('skips CDP text and comment children so paths match Element.children', () => {
     const info = { domNodeIds: new Map<number, string>(), tagNames: new Map<number, string>() }
     linkBackendDomNodeIdsFromBody(

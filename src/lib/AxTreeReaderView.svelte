@@ -64,13 +64,24 @@
     scrollTop = container.scrollTop
   }
 
+  function nodeIdFromEventTarget(target: EventTarget | null): string | null {
+    if (!(target instanceof Element)) return null
+    return target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId ?? null
+  }
+
   function onLineClick(event: MouseEvent): void {
     if (!onSelectNode) return
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const line = target.closest<HTMLElement>('[data-node-id]')
-    const nodeId = line?.dataset.nodeId
+    const nodeId = nodeIdFromEventTarget(event.target)
     if (nodeId) onSelectNode(nodeId)
+  }
+
+  function onLineKeydown(event: KeyboardEvent): void {
+    if (!onSelectNode) return
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    const nodeId = nodeIdFromEventTarget(event.target)
+    if (!nodeId) return
+    event.preventDefault()
+    onSelectNode(nodeId)
   }
 
   function observeViewport(node: HTMLDivElement): { destroy: () => void } {
@@ -129,12 +140,15 @@
     </select>
   </label>
 
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
   <div
     class="ax-speech-output"
     class:selectable={onSelectNode != null}
+    role="list"
     bind:this={container}
     onscroll={onScroll}
     onclick={onLineClick}
+    onkeydown={onLineKeydown}
     use:observeViewport
   >
     {#if flattened.lines.length === 0}

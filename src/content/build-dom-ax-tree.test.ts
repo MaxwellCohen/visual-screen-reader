@@ -158,4 +158,16 @@ describe('build-dom-ax-tree heuristics', () => {
     expect(findByRole(tree, 'button')).toHaveLength(0)
     expect(findByRole(tree, 'paragraph')[0]?.nodeId).toBe('body.1')
   })
+
+  it('indexes open shadow roots under $s without shifting light-DOM paths', () => {
+    document.body.innerHTML = '<div id="host"><span>light</span></div><p>after</p>'
+    const host = document.getElementById('host')!
+    const shadow = host.attachShadow({ mode: 'open' })
+    shadow.innerHTML = '<button id="shadow-btn">Shadow</button>'
+
+    const tree = buildDomAxTree()
+    expect(findByRole(tree, 'button')[0]?.nodeId).toBe('body.0.$s.0')
+    expect(findByRole(tree, 'paragraph')[0]?.nodeId).toBe('body.1')
+    expect(getAxTreeNodeIdForElement(shadow.getElementById('shadow-btn')!)).toBe('body.0.$s.0')
+  })
 })

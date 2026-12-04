@@ -1,10 +1,11 @@
 import type { AxTreeNode } from '../shared/ax-tree'
 import {
   DOM_ROOT_NODE_ID,
-  domNodeIdFromPath,
+  IFRAME_PATH_MARKER,
   isAriaHiddenTrue,
   isElementHiddenByAttribute,
   isExcludedBeforeChildren,
+  SHADOW_PATH_MARKER,
   shouldIncludeIndexedNode,
   walkIndexedChildren,
 } from '../shared/dom-indexing'
@@ -269,17 +270,48 @@ function getNodeContent(el: Element): string | undefined {
   return undefined
 }
 
+function walkSameOriginIframeChildren(
+  el: Element,
+  nodeId: string,
+): { results: AxTreeNode[]; hasIncludedChild: boolean } {
+  if (!(el instanceof HTMLIFrameElement)) {
+    return { results: [], hasIncludedChild: false }
+  }
+  try {
+    const body = el.contentDocument?.body
+    if (!body) return { results: [], hasIncludedChild: false }
+    return walkIndexedChildren(body.children, `${nodeId}.${IFRAME_PATH_MARKER}`, (child, childNodeId) =>
+      walkElement(child, childNodeId),
+    )
+  } catch {
+    // Cross-origin frames throw on contentDocument access.
+    return { results: [], hasIncludedChild: false }
+  }
+}
+
 function walkElement(el: Element, nodeId: string): AxTreeNode | null {
   const tag = el.tagName.toLowerCase()
   const hidden = isElementHiddenByAttribute(el)
   if (isExcludedBeforeChildren(tag, hidden) || isHiddenInput(el)) return null
 
   const ariaHidden = isAriaHiddenTrue(el.getAttribute('aria-hidden'))
-  const { results: children, hasIncludedChild } = walkIndexedChildren(
-    el.children,
-    nodeId,
-    (child, childNodeId) => walkElement(child, childNodeId),
+  const light = walkIndexedChildren(el.children, nodeId, (child, childNodeId) =>
+    walkElement(child, childNodeId),
   )
+
+  const shadowChildren = el.shadowRoot
+    ? walkIndexedChildren(
+        el.shadowRoot.children,
+        `${nodeId}.${SHADOW_PATH_MARKER}`,
+        (child, childNodeId) => walkElement(child, childNodeId),
+      )
+    : { results: [] as AxTreeNode[], hasIncludedChild: false }
+
+  const iframeChildren = walkSameOriginIframeChildren(el, nodeId)
+
+  const children = [...light.results, ...shadowChildren.results, ...iframeChildren.results]
+  const hasIncludedChild =
+    light.hasIncludedChild || shadowChildren.hasIncludedChild || iframeChildren.hasIncludedChild
 
   if (!shouldIncludeIndexedNode({ tag, hidden, ariaHidden, hasIncludedChild })) return null
 
@@ -319,21 +351,83 @@ function childIndexAmongSiblings(el: Element): number {
   return -1
 }
 
+function childIndexInParent(el: Element, parent: Element): number {
+  for (let i = 0; i < parent.children.length; i++) {
+    if (parent.children[i] === el) return i
+  }
+  return -1
+}
+
+/**
+ * Build a body-relative path, crossing open shadow roots (`$s`) and same-origin
+ * iframe documents (`$f`) without shifting light-DOM child indices.
+ */
 function nodeIdPathFromBody(el: Element): string | null {
   if (el === document.body) return DOM_ROOT_NODE_ID
 
-  const path: number[] = []
+  const segments: string[] = []
   let current: Element | null = el
 
   while (current && current !== document.body) {
+    const root = current.getRootNode()
+    if (root instanceof ShadowRoot) {
+      const parent = current.parentElement
+      if (parent) {
+        const index = childIndexInParent(current, parent)
+        if (index < 0) return null
+        segments.unshift(String(index))
+        current = parent
+        continue
+      }
+      let shadowIndex = -1
+      for (let i = 0; i < root.children.length; i++) {
+        if (root.children[i] === current) {
+          shadowIndex = i
+          break
+        }
+      }
+      if (shadowIndex < 0) return null
+      // Path is `….$s.N` — unshift the index first, then the marker.
+      segments.unshift(String(shadowIndex))
+      segments.unshift(SHADOW_PATH_MARKER)
+      current = root.host
+      continue
+    }
+
+    const owner = current.ownerDocument
+    if (owner !== document) {
+      const frame = owner.defaultView?.frameElement
+      if (!(frame instanceof Element)) return null
+      if (current === owner.body) {
+        segments.unshift(IFRAME_PATH_MARKER)
+        current = frame
+        continue
+      }
+      const parent = current.parentElement
+      if (!parent) return null
+      if (parent === owner.body) {
+        const index = childIndexInParent(current, parent)
+        if (index < 0) return null
+        segments.unshift(String(index))
+        segments.unshift(IFRAME_PATH_MARKER)
+        current = frame
+        continue
+      }
+      const index = childIndexInParent(current, parent)
+      if (index < 0) return null
+      segments.unshift(String(index))
+      current = parent
+      continue
+    }
+
     const index = childIndexAmongSiblings(current)
     if (index < 0) return null
-    path.unshift(index)
+    segments.unshift(String(index))
     current = current.parentElement
   }
 
   if (current !== document.body) return null
-  return domNodeIdFromPath(path)
+  return segments.length === 0 ? DOM_ROOT_NODE_ID : `${DOM_ROOT_NODE_ID}.${segments.join('.')}`
 }
 
 /** Whether an element would appear in the DOM-derived AX tree (without building it). */
@@ -346,15 +440,44 @@ function elementIncludedInAxTree(el: Element): boolean {
   for (const child of el.children) {
     if (elementIncludedInAxTree(child)) return true
   }
+  if (el.shadowRoot) {
+    for (const child of el.shadowRoot.children) {
+      if (elementIncludedInAxTree(child)) return true
+    }
+  }
+  if (el instanceof HTMLIFrameElement) {
+    try {
+      for (const child of el.contentDocument?.body?.children ?? []) {
+        if (elementIncludedInAxTree(child)) return true
+      }
+    } catch {
+      // Cross-origin.
+    }
+  }
   return false
 }
 
 /** Nearest ancestor (or self) that appears in the DOM-derived AX tree. */
 export function getAxTreeNodeIdForElement(el: Element): string | null {
   let current: Element | null = el
-  while (current && current !== document.documentElement) {
+  while (current) {
     if (current === document.body) return DOM_ROOT_NODE_ID
+    if (current === document.documentElement) return null
     if (elementIncludedInAxTree(current)) return nodeIdPathFromBody(current)
+
+    const root = current.getRootNode()
+    if (root instanceof ShadowRoot && current.parentElement == null) {
+      current = root.host
+      continue
+    }
+
+    const owner = current.ownerDocument
+    if (owner !== document && current.parentElement == null) {
+      const frame = owner.defaultView?.frameElement
+      current = frame instanceof Element ? frame : null
+      continue
+    }
+
     current = current.parentElement
   }
   return null

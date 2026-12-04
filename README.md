@@ -126,7 +126,7 @@ pnpm test
 - Attaching the debugger shows Chrome’s “being controlled by automated test software” banner and conflicts with DevTools on the same tab.
 - Cannot run on restricted URLs (`chrome://`, `chrome-extension://`, `about:`, etc.).
 - The Firefox build has no access to the browser's own accessibility tree (see [Firefox](#firefox)).
-- Content script runs in the **top frame only** (`all_frames: false`) and walks the light DOM — shadow roots and iframes are not indexed by the content-script path builder (CDP may still see them via `pierce: true`).
+- Content script runs in the **top frame only** (`all_frames: false`). Open shadow roots and same-origin iframe documents are indexed under `$s` / `$f` path markers (light-DOM child indices stay stable). Closed shadows and cross-origin frames are still invisible to the DOM-derived tree.
 - Path indexing treats only the HTML `hidden` attribute (and ignored tags / empty `aria-hidden` subtrees) as excluded — CSS `display:none` / `visibility:hidden` alone do not change paths, so DOM and CDP path schemes stay aligned.
 - After installing or updating, refresh open tabs so the content script is injected.
 

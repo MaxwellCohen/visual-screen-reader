@@ -1,8 +1,10 @@
 import type { AxTreeNode } from './ax-tree'
 import {
   DOM_ROOT_NODE_ID,
+  IFRAME_PATH_MARKER,
   isAriaHiddenTrue,
   isExcludedBeforeChildren,
+  SHADOW_PATH_MARKER,
   shouldIncludeIndexedNode,
   walkIndexedChildren,
 } from './dom-indexing'
@@ -21,6 +23,8 @@ export interface CdpDomNodeLike {
   localName?: string
   attributes?: string[]
   children?: CdpDomNodeLike[]
+  shadowRoots?: CdpDomNodeLike[]
+  contentDocument?: CdpDomNodeLike
 }
 
 export interface BackendDomLinkInfo {
@@ -66,6 +70,40 @@ function isHiddenCdpDomNode(node: CdpDomNodeLike): boolean {
   return hasCdpDomAttribute(node.attributes, 'hidden')
 }
 
+/** Link open-shadow and same-origin iframe subtrees without shifting light-DOM child indices. */
+function linkPiercedSubtrees(
+  node: CdpDomNodeLike,
+  nodeId: string,
+  info: BackendDomLinkInfo,
+): boolean {
+  let hasIncludedChild = false
+
+  // Match `Element.shadowRoot`: only the first open shadow root is addressable as `$s`.
+  const shadow = node.shadowRoots?.[0]
+  if (shadow) {
+    const linked = walkIndexedChildren(
+      (shadow.children ?? []).filter(isCdpElementNode),
+      `${nodeId}.${SHADOW_PATH_MARKER}`,
+      (child, childNodeId) => (linkDomNodeIdsFromNode(child, childNodeId, info) ? true : null),
+    )
+    if (linked.hasIncludedChild) hasIncludedChild = true
+  }
+
+  if (node.contentDocument) {
+    const body = findBodyCdpNode(node.contentDocument)
+    if (body) {
+      const linked = walkIndexedChildren(
+        (body.children ?? []).filter(isCdpElementNode),
+        `${nodeId}.${IFRAME_PATH_MARKER}`,
+        (child, childNodeId) => (linkDomNodeIdsFromNode(child, childNodeId, info) ? true : null),
+      )
+      if (linked.hasIncludedChild) hasIncludedChild = true
+    }
+  }
+
+  return hasIncludedChild
+}
+
 /** Assign stable body-relative paths to CDP backend node ids (mirrors content-script tree indexing). */
 function linkDomNodeIdsFromNode(
   node: CdpDomNodeLike,
@@ -77,11 +115,13 @@ function linkDomNodeIdsFromNode(
   if (isExcludedBeforeChildren(tag, hidden)) return false
 
   const ariaHidden = isAriaHiddenTrue(readCdpDomAttribute(node.attributes, 'aria-hidden'))
-  const { hasIncludedChild } = walkIndexedChildren(
+  const light = walkIndexedChildren(
     (node.children ?? []).filter(isCdpElementNode),
     nodeId,
     (child, childNodeId) => (linkDomNodeIdsFromNode(child, childNodeId, info) ? true : null),
   )
+  const pierced = linkPiercedSubtrees(node, nodeId, info)
+  const hasIncludedChild = light.hasIncludedChild || pierced
 
   if (!shouldIncludeIndexedNode({ tag, hidden, ariaHidden, hasIncludedChild })) return false
 

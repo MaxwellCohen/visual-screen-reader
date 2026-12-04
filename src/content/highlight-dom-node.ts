@@ -1,4 +1,10 @@
-import { DOM_ROOT_NODE_ID, parseDomNodeIdPath } from '../shared/dom-indexing'
+import {
+  DOM_ROOT_NODE_ID,
+  IFRAME_PATH_MARKER,
+  parseDomNodeIdPath,
+  SHADOW_PATH_MARKER,
+  type DomPathSegment,
+} from '../shared/dom-indexing'
 
 const HIGHLIGHT_ATTRIBUTE = 'data-vsr-highlight'
 const HIGHLIGHT_STYLE_ID = 'vsr-highlight-style'
@@ -30,7 +36,23 @@ function clearHighlight(): void {
   highlighted = null
 }
 
-/** Resolve a body-relative DOM path to a live element (light DOM only). */
+function stepPath(current: Element, segment: DomPathSegment, next?: DomPathSegment): Element | null {
+  if (segment === SHADOW_PATH_MARKER) {
+    if (typeof next !== 'number' || !current.shadowRoot) return null
+    return current.shadowRoot.children[next] ?? null
+  }
+  if (segment === IFRAME_PATH_MARKER) {
+    if (typeof next !== 'number' || !(current instanceof HTMLIFrameElement)) return null
+    try {
+      return current.contentDocument?.body?.children[next] ?? null
+    } catch {
+      return null
+    }
+  }
+  return current.children[segment] ?? null
+}
+
+/** Resolve a body-relative DOM path (light DOM, `$s` shadow, `$f` iframe) to a live element. */
 export function elementFromDomNodeId(nodeId: string): Element | null {
   if (!document.body) return null
   const path = parseDomNodeIdPath(nodeId)
@@ -38,8 +60,17 @@ export function elementFromDomNodeId(nodeId: string): Element | null {
   if (path.length === 0) return document.body
 
   let current: Element = document.body
-  for (const index of path) {
-    const child = current.children[index]
+  for (let i = 0; i < path.length; i++) {
+    const segment = path[i]!
+    if (segment === SHADOW_PATH_MARKER || segment === IFRAME_PATH_MARKER) {
+      const next = path[i + 1]
+      const child = stepPath(current, segment, next)
+      if (!child) return null
+      current = child
+      i += 1
+      continue
+    }
+    const child = stepPath(current, segment)
     if (!child) return null
     current = child
   }
