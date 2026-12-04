@@ -278,7 +278,14 @@
         {#if live}
           <span class="live-badge" title="Listening for DOM, navigation, and tab changes">Live</span>
         {/if}
-        <button type="button" class="refresh-btn" onclick={() => captureTree()} disabled={loading}>
+        <button
+          type="button"
+          class="refresh-btn"
+          onclick={() => captureTree()}
+          disabled={loading}
+          aria-busy={loading}
+          aria-label={loading ? 'Refreshing accessibility tree' : 'Refresh accessibility tree'}
+        >
           {loading ? '…' : 'Refresh'}
         </button>
       </div>
@@ -335,11 +342,21 @@
           </button>
         </div>
         {#if view === 'tree'}
-          <button type="button" class="copy-btn" onclick={() => void copyScreenReaderHtml()}>
+          <button
+            type="button"
+            class="copy-btn"
+            onclick={() => void copyScreenReaderHtml()}
+            aria-live="polite"
+          >
             {copyFeedback ?? 'Copy HTML'}
           </button>
         {:else}
-          <button type="button" class="copy-btn" onclick={() => void copyRawJson()}>
+          <button
+            type="button"
+            class="copy-btn"
+            onclick={() => void copyRawJson()}
+            aria-live="polite"
+          >
             {copyFeedback ?? 'Copy JSON'}
           </button>
         {/if}
@@ -462,24 +479,36 @@
     background: color-mix(in srgb, var(--bg) 75%, var(--text-h));
   }
 
+  .refresh-btn:focus-visible,
+  .copy-btn:focus-visible,
+  .tabs button:focus-visible,
+  .audit-item:focus-visible,
+  .cdp-toggle:focus-within {
+    outline: 2px solid color-mix(in srgb, var(--accent, #aa3bff) 80%, transparent);
+    outline-offset: 2px;
+  }
+
   button[type='button']:disabled {
     opacity: 0.6;
     cursor: not-allowed;
   }
 
   .error {
-    color: #b00020;
+    color: var(--danger, #b00020);
     font-size: 0.75rem;
     margin: 0.25rem 0 0;
   }
 
   .warn {
-    color: color-mix(in srgb, #b45309 90%, var(--text-h));
+    color: var(--warn, #9a3412);
     font-size: 0.75rem;
     margin: 0.25rem 0 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
   }
 
   .status {

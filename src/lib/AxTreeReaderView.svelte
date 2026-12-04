@@ -160,7 +160,19 @@
 
     if (!onSelectNode) return
 
+    if (event.key === 'Escape' && searchQuery) {
+      event.preventDefault()
+      clearSearch()
+      searchInput?.focus()
+      return
+    }
+
     if (event.key === 'Enter' || event.key === ' ') {
+      if (event.key === 'Enter' && matchIndexes.length > 0 && (event.shiftKey || searchQuery.trim())) {
+        event.preventDefault()
+        jumpSearch(event.shiftKey ? -1 : 1)
+        return
+      }
       const nodeId = nodeIdFromEventTarget(event.target)
       if (!nodeId) return
       event.preventDefault()
@@ -308,9 +320,9 @@
     class="ax-speech-output"
     class:selectable={onSelectNode != null}
     class:searching={searchQuery.trim().length > 0}
-    role="listbox"
+    role="region"
     tabindex="-1"
-    aria-label="Screen reader view"
+    aria-label="Screen reader view. Use Find or H K B F D to jump."
     bind:this={container}
     onscroll={onScroll}
     onclick={onLineClick}
@@ -430,6 +442,23 @@
     cursor: not-allowed;
   }
 
+  .reader-search-btn:focus-visible,
+  .reader-search-input:focus-visible,
+  .reader-filter select:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+    outline-offset: 1px;
+  }
+
+  @media (max-width: 360px) {
+    .reader-keys {
+      display: none;
+    }
+
+    .reader-search-count {
+      min-width: 0;
+    }
+  }
+
   .reader-filter select {
     font: inherit;
     color: var(--text-h);
@@ -456,7 +485,9 @@
     border-radius: 8px;
     padding: 0.4rem;
     overflow: auto;
-    max-height: 70vh;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--text) 40%, transparent) transparent;
   }

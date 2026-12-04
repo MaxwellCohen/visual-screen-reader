@@ -113,7 +113,13 @@ export function highlightDomNode(nodeId: string): boolean {
   ensureHighlightStyle()
   el.setAttribute(HIGHLIGHT_ATTRIBUTE, '')
   highlighted = el
-  el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' })
+  const reduceMotion =
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({
+    block: 'center',
+    inline: 'nearest',
+    behavior: reduceMotion ? 'instant' : 'smooth',
+  })
 
   const focusTarget = findHighlightFocusTarget(el)
   focusTarget?.focus({ preventScroll: true })
