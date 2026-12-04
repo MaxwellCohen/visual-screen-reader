@@ -33,5 +33,12 @@ describe('highlightDomNode', () => {
     document.body.innerHTML = '<p>Only</p>'
     expect(highlightDomNode('body.9')).toBe(false)
     expect(highlightDomNode('cdp-1')).toBe(false)
+    expect(parseDomNodeIdPath('body.0.$s')).toBeNull()
+  })
+
+  it('does not focus disabled controls when highlighting', () => {
+    document.body.innerHTML = '<div id="wrap"><button id="go" disabled>Go</button><button id="ok">OK</button></div>'
+    expect(highlightDomNode('body.0')).toBe(true)
+    expect(document.activeElement?.id).toBe('ok')
   })
 })

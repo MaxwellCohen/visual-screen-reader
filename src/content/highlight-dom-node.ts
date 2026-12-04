@@ -77,6 +77,25 @@ export function elementFromDomNodeId(nodeId: string): Element | null {
   return current
 }
 
+function isDisabledControl(el: Element): boolean {
+  return (
+    (el instanceof HTMLButtonElement ||
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLSelectElement ||
+      el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLOptionElement) &&
+    el.disabled
+  )
+}
+
+function findHighlightFocusTarget(el: Element): HTMLElement | null {
+  if (el instanceof HTMLElement && el.tabIndex >= 0 && !isDisabledControl(el)) return el
+  const nested = el.querySelector<HTMLElement>(
+    'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+  )
+  return nested && !isDisabledControl(nested) ? nested : null
+}
+
 /**
  * Scroll the matching element into view, flash an outline, and focus it when
  * it (or a nested control) can take keyboard focus.
@@ -96,12 +115,7 @@ export function highlightDomNode(nodeId: string): boolean {
   highlighted = el
   el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' })
 
-  const focusTarget =
-    el instanceof HTMLElement && typeof el.focus === 'function' && el.tabIndex >= 0
-      ? el
-      : el.querySelector<HTMLElement>(
-          'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        )
+  const focusTarget = findHighlightFocusTarget(el)
   focusTarget?.focus({ preventScroll: true })
 
   clearTimer = setTimeout(clearHighlight, HIGHLIGHT_MS)

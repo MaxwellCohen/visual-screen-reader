@@ -55,6 +55,12 @@ export function parseDomNodeIdPath(nodeId: string): DomPathSegment[] | null {
     if (!/^\d+$/.test(part)) return null
     segments.push(Number(part))
   }
+  // Markers must be followed by a child index (`body.0.$s.1`), never trailing alone.
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]
+    if (segment !== SHADOW_PATH_MARKER && segment !== IFRAME_PATH_MARKER) continue
+    if (typeof segments[i + 1] !== 'number') return null
+  }
   return segments
 }
 

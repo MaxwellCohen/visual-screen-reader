@@ -226,12 +226,13 @@ export function getStateNotes(node: AxTreeNode): string[] {
 
 export function getRoleNotes(node: AxTreeNode): string[] {
   const notes: string[] = []
-  const role = node.role
+  const role = node.role?.toLowerCase()
   const attrs = node.attributes
 
+  // CDP may capitalize roles (`Link`); compare case-insensitively.
   if (role === 'link') {
     notes.push('link')
-    const href = attrs?.href
+    const href = attrs?.href ?? attrs?.url
     if (href) notes.push(href)
   }
 

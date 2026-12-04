@@ -1,10 +1,46 @@
 import { describe, expect, it } from 'vitest'
 import type { AxTreeNode } from '../shared/ax-tree'
-import { findAxTreeNode, indexAxTreeNodes } from './ax-tree-speech'
+import {
+  findAxTreeNode,
+  getControlLabel,
+  getControlValue,
+  getRoleNotes,
+  getStateNotes,
+  indexAxTreeNodes,
+} from './ax-tree-speech'
 
 function node(nodeId: string, domNodeId: string | undefined, children: AxTreeNode[] = []): AxTreeNode {
   return { nodeId, domNodeId, ignored: false, children }
 }
+
+describe('speakable notes and control labels', () => {
+  it('reads link notes case-insensitively and prefers url attributes from CDP', () => {
+    expect(
+      getRoleNotes({
+        nodeId: 'a',
+        ignored: false,
+        role: 'Link',
+        attributes: { url: 'https://example.com' },
+        children: [],
+      }),
+    ).toEqual(['link', 'https://example.com'])
+  })
+
+  it('separates a textbox label from its typed value', () => {
+    const field: AxTreeNode = {
+      nodeId: 'email',
+      ignored: false,
+      role: 'textbox',
+      name: 'Email',
+      content: 'a@b.c',
+      states: { required: true, checked: false },
+      children: [],
+    }
+    expect(getControlLabel(field)).toBe('Email')
+    expect(getControlValue(field)).toBe('a@b.c')
+    expect(getStateNotes(field)).toEqual(['required', 'not checked'])
+  })
+})
 
 describe('indexAxTreeNodes', () => {
   it('indexes by focus id and node id, matching findAxTreeNode', () => {

@@ -84,17 +84,14 @@
   const auditSummary = $derived(audit ? auditIssueSummary(audit) : '')
 
   function jumpToIssue(issue: AuditIssue): void {
-    view = 'tree'
+    setView('tree')
     focusedNodeId = issue.focusId
     readerFocusedNodeId = issue.focusId
-    if (roots) {
-      readerRoots = roots
-    }
     void highlightPageNode(issue.focusId)
   }
 
   async function highlightPageNode(nodeId: string): Promise<void> {
-    if (windowId == null || !nodeId.startsWith('body')) return
+    if (windowId == null || (nodeId !== 'body' && !nodeId.startsWith('body.'))) return
     const request: HighlightDomNodeMessage = {
       type: 'HIGHLIGHT_DOM_NODE',
       windowId,
@@ -296,6 +293,16 @@
 
     {#if error}
       <p class="error" role="alert">{error}</p>
+    {:else if loading && !roots}
+      <p class="status" aria-live="polite">Capturing accessibility tree…</p>
+    {:else if !roots}
+      <p class="status">Open a normal web page (`http`/`https`), then click Refresh.</p>
+    {/if}
+
+    {#if cdpError}
+      <p class="warn" role="status" title={cdpError}>
+        CDP failed — showing DOM fallback. {cdpError}
+      </p>
     {/if}
 
     {#if roots}
@@ -342,10 +349,10 @@
         <details class="audit">
           <summary class="audit-summary">{auditSummary}</summary>
           <ul class="audit-list">
-            {#each audit.issues as issue (issue.focusId + issue.kind)}
+            {#each audit.issues as issue, index (`${issue.kind}:${issue.focusId}:${index}`)}
               <li>
                 <button type="button" class="audit-item" onclick={() => jumpToIssue(issue)}>
-                  <span class="audit-kind">{issue.kind.replace('-', ' ')}</span>
+                  <span class="audit-kind">{issue.kind.replaceAll('-', ' ')}</span>
                   <span class="audit-label">{issue.label}</span>
                 </button>
               </li>
@@ -462,6 +469,21 @@
 
   .error {
     color: #b00020;
+    font-size: 0.75rem;
+    margin: 0.25rem 0 0;
+  }
+
+  .warn {
+    color: color-mix(in srgb, #b45309 90%, var(--text-h));
+    font-size: 0.75rem;
+    margin: 0.25rem 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .status {
+    color: var(--text);
     font-size: 0.75rem;
     margin: 0.25rem 0 0;
   }
