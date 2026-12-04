@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MISSING_NAME_NOTE } from './ax-tree-speech'
   import type { ReaderLineItem } from './flatten-ax-tree-reader'
 
   let {
@@ -21,6 +22,7 @@
   }
 
   function pillClass(token: string): string {
+    if (token === MISSING_NAME_NOTE) return 'sr-pill sr-pill-warn'
     if (isUrl(token)) return 'sr-pill sr-pill-url'
     if (isDescription(token)) return 'sr-pill sr-pill-desc'
     return 'sr-pill sr-pill-state'

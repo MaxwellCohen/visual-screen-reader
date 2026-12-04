@@ -93,7 +93,90 @@ describe('reader presentation', () => {
 
     expect(document.lines).toMatchObject([
       { kind: 'landmark', landmarkRole: 'main', depth: 0 },
-      { kind: 'text', label: 'Discover', depth: 0, notes: 'not selected' },
+      { kind: 'control', role: 'tab', label: 'Discover', depth: 0, notes: 'not selected' },
+    ])
+  })
+
+  it('announces form controls with their role, value and missing names', () => {
+    const roots: AxTreeNode[] = [
+      {
+        nodeId: 'email',
+        domNodeId: 'body.0',
+        ignored: false,
+        role: 'textbox',
+        name: 'Email',
+        content: 'me@example.com',
+        states: { required: true },
+        children: [
+          {
+            nodeId: 'email-text',
+            domNodeId: 'body.0.0',
+            ignored: false,
+            role: 'statictext',
+            name: 'me@example.com',
+            children: [],
+          },
+        ],
+      },
+      {
+        nodeId: 'search',
+        domNodeId: 'body.1',
+        ignored: false,
+        role: 'searchbox',
+        content: 'typed query',
+        children: [],
+      },
+      { nodeId: 'icon-btn', domNodeId: 'body.2', ignored: false, role: 'button', children: [] },
+      {
+        nodeId: 'toggle',
+        domNodeId: 'body.3',
+        ignored: false,
+        role: 'switch',
+        name: 'Dark mode',
+        states: { checked: true },
+        children: [],
+      },
+    ]
+
+    const document = flattenAxTreeForReader(roots)
+
+    expect(document.lines).toMatchObject([
+      {
+        kind: 'control',
+        role: 'textbox',
+        label: 'Email',
+        noteTokens: ['value: me@example.com', 'required'],
+      },
+      {
+        kind: 'control',
+        role: 'searchbox',
+        label: undefined,
+        noteTokens: ['no accessible name', 'value: typed query'],
+      },
+      { kind: 'button', label: undefined, noteTokens: ['no accessible name'] },
+      { kind: 'control', role: 'switch', label: 'Dark mode', noteTokens: ['checked'] },
+    ])
+    expect(resolveFocusedReaderLineIndex(document, 'body.0.0')).toBe(0)
+  })
+
+  it('gives options inside a listbox their own lines', () => {
+    const document = flattenAxTreeForReader([
+      {
+        nodeId: 'fruit',
+        ignored: false,
+        role: 'listbox',
+        name: 'Fruit',
+        children: [
+          { nodeId: 'apple', ignored: false, role: 'option', name: 'Apple', states: { selected: true }, children: [] },
+          { nodeId: 'pear', ignored: false, role: 'option', name: 'Pear', children: [] },
+        ],
+      },
+    ])
+
+    expect(document.lines).toMatchObject([
+      { kind: 'control', role: 'listbox', label: 'Fruit', depth: 0 },
+      { kind: 'control', role: 'option', label: 'Apple', depth: 1, notes: 'selected' },
+      { kind: 'control', role: 'option', label: 'Pear', depth: 1 },
     ])
   })
 

@@ -1,15 +1,18 @@
 import type { AxTreeNode } from '../shared/ax-tree'
 import { getAxTreeFocusId } from '../shared/dom-link'
 import {
-  formatNotes,
+  getControlLabel,
+  getControlValue,
   getRoleNotes,
   getSpeakableLabel,
   getStateNotes,
   hasInteractiveDescendants,
   headingLevel,
   genericWrapperTag,
+  isControlRole,
   isGenericContainer,
   isLandmarkRole,
+  MISSING_NAME_NOTE,
   isPassthroughRole,
   isRedundantTextNode,
   shouldDedupChildren,
@@ -86,6 +89,13 @@ function buildLineOffsets(lines: ReaderLineItem[]): { lineOffsets: number[]; tot
   return { lineOffsets, totalHeight: lineOffsets[lineOffsets.length - 1]! }
 }
 
+function noteFieldsFrom(tokens: string[]): Pick<ReaderLineItem, 'notes' | 'noteTokens'> {
+  return {
+    notes: tokens.length > 0 ? tokens.join(', ') : undefined,
+    noteTokens: tokens.length > 0 ? tokens : undefined,
+  }
+}
+
 export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree {
   const lines: ReaderLineItem[] = []
   const exactLineIndex = new Map<string, number>()
@@ -118,12 +128,8 @@ export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree
     const label = getSpeakableLabel(node)
     const stateNotes = getStateNotes(node)
     const roleNotes = getRoleNotes(node)
-    const notesText = formatNotes(stateNotes, roleNotes) || undefined
     const noteTokens = [...roleNotes, ...stateNotes]
-    const noteFields = {
-      notes: notesText,
-      noteTokens: noteTokens.length > 0 ? noteTokens : undefined,
-    }
+    const noteFields = noteFieldsFrom(noteTokens)
     const dedup = shouldDedupChildren(node)
     const role = node.role ?? 'generic'
     const focusId = getAxTreeFocusId(node)
@@ -196,8 +202,9 @@ export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree
       return
     }
 
-    if (role === 'link') {
-      const lineIndex = pushLine(focusId, depth, { kind: 'link', label, ...noteFields, dedup, role })
+    if (role === 'link' || role === 'button') {
+      const fields = label ? noteFields : noteFieldsFrom([MISSING_NAME_NOTE, ...noteTokens])
+      const lineIndex = pushLine(focusId, depth, { kind: role, label, ...fields, dedup, role })
       if (!dedup) for (const child of node.children) walk(child, label, depth)
       else if (hasInteractiveDescendants(node)) {
         for (const child of node.children) walk(child, label, depth + 1)
@@ -207,20 +214,27 @@ export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree
       return
     }
 
-    if (role === 'button') {
-      const lineIndex = pushLine(focusId, depth, { kind: 'button', label, ...noteFields, dedup, role })
-      if (!dedup) for (const child of node.children) walk(child, label, depth)
-      else if (hasInteractiveDescendants(node)) {
-        for (const child of node.children) walk(child, label, depth + 1)
+    if (isControlRole(role)) {
+      const controlLabel = getControlLabel(node)
+      const value = getControlValue(node)
+      const fields = noteFieldsFrom([
+        ...(controlLabel ? [] : [MISSING_NAME_NOTE]),
+        ...(value ? [`value: ${value}`] : []),
+        ...noteTokens,
+      ])
+      const lineIndex = pushLine(focusId, depth, {
+        kind: 'control',
+        label: controlLabel,
+        ...fields,
+        dedup: true,
+        role: role.toLowerCase(),
+      })
+      // Text fields and options expose their label/value as child text; only nested controls need lines.
+      if (hasInteractiveDescendants(node)) {
+        for (const child of node.children) walk(child, controlLabel, depth + 1)
       } else {
         recordDescendantFocus(node, lineIndex)
       }
-      return
-    }
-
-    if (role === 'checkbox' || role === 'radio') {
-      pushLine(focusId, depth, { kind: 'control', label, ...noteFields, dedup, role })
-      if (!dedup) for (const child of node.children) walk(child, label, depth)
       return
     }
 

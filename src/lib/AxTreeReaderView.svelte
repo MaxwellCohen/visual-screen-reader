@@ -204,6 +204,12 @@
     color: var(--text);
   }
 
+  .ax-speech-output :global(.sr-pill-warn) {
+    font-weight: 600;
+    background: color-mix(in srgb, #d97706 18%, transparent);
+    color: color-mix(in srgb, #b45309 85%, var(--text-h));
+  }
+
   .ax-speech-output :global(.sr-pill-desc) {
     font-style: italic;
     background: color-mix(in srgb, var(--text) 12%, transparent);
