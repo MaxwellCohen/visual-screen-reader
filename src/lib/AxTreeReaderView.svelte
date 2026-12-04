@@ -316,6 +316,8 @@
     {/if}
   </div>
 
+  <!-- Interactive region: click/keyboard select lines and jump keys (not a native listbox). -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="ax-speech-output"
     class:selectable={onSelectNode != null}

@@ -24,11 +24,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition: none !important;
+  html {
+    scroll-behavior: auto;
+  }
+
+  .ax-speech-output :is(.sr-line),
+  .reader-search-input,
+  .refresh-btn,
+  .copy-btn {
+    transition: none;
   }
 }
 
