@@ -132,3 +132,19 @@ export function auditIssueSummary(audit: AxTreeAudit): string {
   }
   return parts.join(' · ')
 }
+
+/** Plain-text audit report suitable for copy/paste into bugs or reviews. */
+export function auditIssuesToText(audit: AxTreeAudit, pageUrl = ''): string {
+  const header = audit.issues.length === 0 ? 'No common accessibility issues found.' : auditIssueSummary(audit)
+  const lines = [
+    'Visual Screen Reader — accessibility audit',
+    pageUrl ? `URL: ${pageUrl}` : null,
+    header,
+    '',
+    ...audit.issues.map(
+      (issue, index) =>
+        `${index + 1}. ${issue.kind.replaceAll('-', ' ')} — ${issue.label} [${issue.focusId}]`,
+    ),
+  ]
+  return lines.filter((line) => line != null).join('\n').trim() + '\n'
+}
