@@ -7,6 +7,7 @@
   import type { AxTreeNode } from '../shared/ax-tree'
   import { getSpeakableLabel, indexAxTreeNodes } from '../lib/ax-tree-speech'
   import {
+    PANEL_VIEW_KEY,
     sidePanelPortName,
     USE_CDP_KEY,
     type AxTreeResultMessage,
@@ -30,6 +31,18 @@
   let source = $state<'cdp' | 'dom' | null>(null)
   let cdpError = $state<string | null>(null)
   let view: 'tree' | 'raw' = $state('tree')
+  let viewReady = $state(false)
+
+  function isPanelView(value: unknown): value is 'tree' | 'raw' {
+    return value === 'tree' || value === 'raw'
+  }
+
+  function setView(next: 'tree' | 'raw'): void {
+    view = next
+    copyFeedback = null
+    if (next === 'tree') syncReaderSnapshot()
+    if (viewReady) void chrome.storage.local.set({ [PANEL_VIEW_KEY]: next })
+  }
   let copyFeedback = $state<string | null>(null)
   let readerView: { getHtml: () => string } | undefined = $state()
   let copyFeedbackTimeout: ReturnType<typeof setTimeout> | undefined
@@ -242,7 +255,10 @@
       const win = await chrome.windows.getCurrent()
       if (win.id == null || disposed) return
       windowId = win.id
-      if (cdpSupported) useCdp = (await chrome.storage.local.get(USE_CDP_KEY))[USE_CDP_KEY] === true
+      const stored = await chrome.storage.local.get([USE_CDP_KEY, PANEL_VIEW_KEY])
+      if (cdpSupported) useCdp = stored[USE_CDP_KEY] === true
+      if (isPanelView(stored[PANEL_VIEW_KEY])) view = stored[PANEL_VIEW_KEY]
+      viewReady = true
       connect()
       await captureTree()
     })()
@@ -298,11 +314,7 @@
             type="button"
             class:active={view === 'tree'}
             aria-pressed={view === 'tree'}
-            onclick={() => {
-              view = 'tree'
-              copyFeedback = null
-              syncReaderSnapshot()
-            }}
+            onclick={() => setView('tree')}
           >
             Reader
           </button>
@@ -310,10 +322,7 @@
             type="button"
             class:active={view === 'raw'}
             aria-pressed={view === 'raw'}
-            onclick={() => {
-              view = 'raw'
-              copyFeedback = null
-            }}
+            onclick={() => setView('raw')}
           >
             JSON
           </button>

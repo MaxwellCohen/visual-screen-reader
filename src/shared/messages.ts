@@ -62,6 +62,12 @@ export const SIDE_PANEL_PORT_PREFIX = 'sidepanel:'
 /** chrome.storage.local key: use CDP when true (default off, DOM-only). */
 export const USE_CDP_KEY = 'useCdp'
 
+/** chrome.storage.local key: last side-panel view (`tree` | `raw`). */
+export const PANEL_VIEW_KEY = 'panelView'
+
+/** chrome.storage.local key: last reader filter (`all` | `headings` | …). */
+export const READER_FILTER_KEY = 'readerFilter'
+
 export function sidePanelPortName(windowId: number): string {
   return `${SIDE_PANEL_PORT_PREFIX}${windowId}`
 }

@@ -4,6 +4,7 @@ import {
   countReaderLinesByFilter,
   filterReaderTree,
   flattenAxTreeForReader,
+  isReaderFilter,
   readerLinesToHtml,
   resolveFocusedReaderLineIndex,
 } from './flatten-ax-tree-reader'
@@ -264,6 +265,13 @@ describe('reader presentation', () => {
     expect(readerLinesToHtml(document.lines)).toContain(
       '<button type="button" disabled>Save &lt;draft&gt;</button>',
     )
+  })
+
+  it('validates stored reader filter values', () => {
+    expect(isReaderFilter('headings')).toBe(true)
+    expect(isReaderFilter('controls')).toBe(true)
+    expect(isReaderFilter('nope')).toBe(false)
+    expect(isReaderFilter(null)).toBe(false)
   })
 
   describe('reader filters', () => {

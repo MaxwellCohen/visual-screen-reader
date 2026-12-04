@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import type { AxTreeNode } from '../shared/ax-tree'
+  import { READER_FILTER_KEY } from '../shared/messages'
   import AxTreeReaderLine from './AxTreeReaderLine.svelte'
   import {
     countReaderLinesByFilter,
     filterReaderTree,
     findVisibleLineRange,
     flattenAxTreeForReader,
+    isReaderFilter,
     READER_FILTERS,
     readerLinesToHtml,
     resolveFocusedReaderLineIndex,
@@ -30,6 +32,20 @@
   let viewportHeight = $state(0)
 
   let filter = $state<ReaderFilter>('all')
+  let filterReady = $state(false)
+
+  onMount(() => {
+    void (async () => {
+      try {
+        const stored = (await chrome.storage.local.get(READER_FILTER_KEY))[READER_FILTER_KEY]
+        if (isReaderFilter(stored)) filter = stored
+      } catch {
+        // storage may be unavailable in tests / restricted contexts
+      } finally {
+        filterReady = true
+      }
+    })()
+  })
 
   const fullTree = $derived(flattenAxTreeForReader(roots))
   const filterCounts = $derived(countReaderLinesByFilter(fullTree))
@@ -57,6 +73,16 @@
   function resetScroll(): void {
     if (container) container.scrollTop = 0
     scrollTop = 0
+  }
+
+  function onFilterChange(event: Event): void {
+    const value = (event.currentTarget as HTMLSelectElement).value
+    if (!isReaderFilter(value)) return
+    filter = value
+    resetScroll()
+    if (filterReady) {
+      void chrome.storage.local.set({ [READER_FILTER_KEY]: value })
+    }
   }
 
   function onScroll(): void {
@@ -133,7 +159,7 @@
 <div class="ax-reader">
   <label class="reader-filter">
     Show
-    <select bind:value={filter} onchange={resetScroll}>
+    <select value={filter} onchange={onFilterChange}>
       {#each READER_FILTERS as option (option.value)}
         <option value={option.value}>{option.label} ({filterCounts[option.value]})</option>
       {/each}

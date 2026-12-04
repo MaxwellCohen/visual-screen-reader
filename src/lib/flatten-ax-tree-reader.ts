@@ -291,6 +291,10 @@ export const READER_FILTERS: { value: ReaderFilter; label: string }[] = [
   { value: 'controls', label: 'Buttons & form controls' },
 ]
 
+export function isReaderFilter(value: unknown): value is ReaderFilter {
+  return READER_FILTERS.some((option) => option.value === value)
+}
+
 const READER_FILTER_KINDS: Record<Exclude<ReaderFilter, 'all'>, ReadonlySet<ReaderLineKind>> = {
   headings: new Set(['heading']),
   landmarks: new Set(['landmark']),
