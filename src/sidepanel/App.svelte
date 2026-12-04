@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { auditAxTree, auditIssueSummary, type AuditIssue } from '../lib/ax-tree-audit'
   import AxTreeJsonView from '../lib/AxTreeJsonView.svelte'
   import { axTreeToJsonString } from '../lib/flatten-ax-tree-json'
   import AxTreeReaderView from '../lib/AxTreeReaderView.svelte'
@@ -65,6 +66,17 @@
   const focusedLabel = $derived(
     focusedNode ? getSpeakableLabel(focusedNode) ?? focusedNode.role ?? 'Element' : null,
   )
+  const audit = $derived(roots ? auditAxTree(roots) : null)
+  const auditSummary = $derived(audit ? auditIssueSummary(audit) : '')
+
+  function jumpToIssue(issue: AuditIssue): void {
+    view = 'tree'
+    focusedNodeId = issue.focusId
+    readerFocusedNodeId = issue.focusId
+    if (roots) {
+      readerRoots = roots
+    }
+  }
 
   function showCopyFeedback(message: string): void {
     copyFeedback = message
@@ -300,6 +312,22 @@
           </button>
         {/if}
       </div>
+
+      {#if audit && audit.issues.length > 0}
+        <details class="audit">
+          <summary class="audit-summary">{auditSummary}</summary>
+          <ul class="audit-list">
+            {#each audit.issues as issue (issue.focusId + issue.kind)}
+              <li>
+                <button type="button" class="audit-item" onclick={() => jumpToIssue(issue)}>
+                  <span class="audit-kind">{issue.kind.replace('-', ' ')}</span>
+                  <span class="audit-label">{issue.label}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
     {/if}
   </header>
 
@@ -462,6 +490,57 @@
     justify-content: space-between;
     gap: 0.35rem;
     margin-top: 0.35rem;
+  }
+
+  .audit {
+    margin-top: 0.35rem;
+    font-size: 0.6875rem;
+  }
+
+  .audit-summary {
+    cursor: pointer;
+    color: color-mix(in srgb, #b45309 85%, var(--text-h));
+    font-weight: 600;
+  }
+
+  .audit-list {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding: 0;
+    max-height: 6.5rem;
+    overflow: auto;
+  }
+
+  .audit-item {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
+    width: 100%;
+    text-align: left;
+    font: inherit;
+    color: var(--text-h);
+    background: transparent;
+    border: 0;
+    border-radius: 3px;
+    padding: 0.15rem 0.25rem;
+    cursor: pointer;
+  }
+
+  .audit-item:hover {
+    background: color-mix(in srgb, var(--text-h) 8%, transparent);
+  }
+
+  .audit-kind {
+    flex-shrink: 0;
+    text-transform: capitalize;
+    color: color-mix(in srgb, #b45309 85%, var(--text-h));
+  }
+
+  .audit-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
   }
 
   .results {
