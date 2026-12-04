@@ -371,7 +371,7 @@ function nodeIdPathFromBody(el: Element): string | null {
   while (current && current !== document.body) {
     const root = current.getRootNode()
     if (root instanceof ShadowRoot) {
-      const parent = current.parentElement
+      const parent: Element | null = current.parentElement
       if (parent) {
         const index = childIndexInParent(current, parent)
         if (index < 0) return null
@@ -471,9 +471,9 @@ export function getAxTreeNodeIdForElement(el: Element): string | null {
       continue
     }
 
-    const owner = current.ownerDocument
+    const owner: Document = current.ownerDocument
     if (owner !== document && current.parentElement == null) {
-      const frame = owner.defaultView?.frameElement
+      const frame: Element | null = owner.defaultView?.frameElement ?? null
       current = frame instanceof Element ? frame : null
       continue
     }
