@@ -146,5 +146,5 @@ export function auditIssuesToText(audit: AxTreeAudit, pageUrl = ''): string {
         `${index + 1}. ${issue.kind.replaceAll('-', ' ')} — ${issue.label} [${issue.focusId}]`,
     ),
   ]
-  return lines.filter((line) => line != null).join('\n').trim() + '\n'
+  return `${lines.filter((line) => line != null).join('\n').trim()}\n`
 }
