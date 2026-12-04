@@ -471,6 +471,45 @@ export function resolveFocusedReaderLineIndex(
   return flattened.exactLineIndex.get(focusedNodeId) ?? flattened.focusLineIndex.get(focusedNodeId)
 }
 
+export interface ReaderOutlineEntry {
+  focusId: string
+  kind: 'heading' | 'landmark'
+  label: string
+  headingLevel?: 1 | 2 | 3 | 4 | 5 | 6
+  landmarkRole?: string
+}
+
+/**
+ * Document outline from the unfiltered reader: headings and landmarks in
+ * document order, for jump navigation that mirrors a screen-reader rotor.
+ */
+export function buildReaderOutline(lines: ReaderLineItem[]): ReaderOutlineEntry[] {
+  const outline: ReaderOutlineEntry[] = []
+  for (const line of lines) {
+    if (line.kind === 'heading') {
+      const label = line.label?.trim() || '(unnamed heading)'
+      outline.push({
+        focusId: line.focusId,
+        kind: 'heading',
+        label,
+        headingLevel: line.headingLevel ?? 2,
+      })
+      continue
+    }
+    if (line.kind === 'landmark') {
+      const role = line.landmarkRole ?? line.role ?? 'landmark'
+      const name = line.label?.trim()
+      outline.push({
+        focusId: line.focusId,
+        kind: 'landmark',
+        label: name || '(unnamed)',
+        landmarkRole: role,
+      })
+    }
+  }
+  return outline
+}
+
 /** Single-letter jumps modeled on common screen-reader quick-nav keys. */
 export const READER_JUMP_KEYS: Record<string, ReadonlySet<ReaderLineKind>> = {
   h: new Set(['heading']),
