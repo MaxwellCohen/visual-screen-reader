@@ -358,6 +358,13 @@ function childIndexInParent(el: Element, parent: Element): number {
   return -1
 }
 
+function shadowChildIndex(el: Element, root: ShadowRoot): number {
+  for (let i = 0; i < root.children.length; i++) {
+    if (root.children[i] === el) return i
+  }
+  return -1
+}
+
 /**
  * Build a body-relative path, crossing open shadow roots (`$s`) and same-origin
  * iframe documents (`$f`) without shifting light-DOM child indices.
@@ -369,23 +376,17 @@ function nodeIdPathFromBody(el: Element): string | null {
   let current: Element | null = el
 
   while (current && current !== document.body) {
-    const root = current.getRootNode()
+    const root: Node = current.getRootNode()
     if (root instanceof ShadowRoot) {
-      const parent: Element | null = current.parentElement
-      if (parent) {
-        const index = childIndexInParent(current, parent)
+      const parentEl: Element | null = current.parentElement
+      if (parentEl) {
+        const index = childIndexInParent(current, parentEl)
         if (index < 0) return null
         segments.unshift(String(index))
-        current = parent
+        current = parentEl
         continue
       }
-      let shadowIndex = -1
-      for (let i = 0; i < root.children.length; i++) {
-        if (root.children[i] === current) {
-          shadowIndex = i
-          break
-        }
-      }
+      const shadowIndex = shadowChildIndex(current, root)
       if (shadowIndex < 0) return null
       // Path is `….$s.N` — unshift the index first, then the marker.
       segments.unshift(String(shadowIndex))
@@ -394,29 +395,29 @@ function nodeIdPathFromBody(el: Element): string | null {
       continue
     }
 
-    const owner = current.ownerDocument
-    if (owner !== document) {
-      const frame = owner.defaultView?.frameElement
-      if (!(frame instanceof Element)) return null
-      if (current === owner.body) {
+    const ownerDoc: Document = current.ownerDocument
+    if (ownerDoc !== document) {
+      const frameEl: Element | null | undefined = ownerDoc.defaultView?.frameElement
+      if (!(frameEl instanceof Element)) return null
+      if (current === ownerDoc.body) {
         segments.unshift(IFRAME_PATH_MARKER)
-        current = frame
+        current = frameEl
         continue
       }
-      const parent = current.parentElement
-      if (!parent) return null
-      if (parent === owner.body) {
-        const index = childIndexInParent(current, parent)
+      const parentEl: Element | null = current.parentElement
+      if (!parentEl) return null
+      if (parentEl === ownerDoc.body) {
+        const index = childIndexInParent(current, parentEl)
         if (index < 0) return null
         segments.unshift(String(index))
         segments.unshift(IFRAME_PATH_MARKER)
-        current = frame
+        current = frameEl
         continue
       }
-      const index = childIndexInParent(current, parent)
+      const index = childIndexInParent(current, parentEl)
       if (index < 0) return null
       segments.unshift(String(index))
-      current = parent
+      current = parentEl
       continue
     }
 
@@ -471,10 +472,10 @@ export function getAxTreeNodeIdForElement(el: Element): string | null {
       continue
     }
 
-    const owner: Document = current.ownerDocument
-    if (owner !== document && current.parentElement == null) {
-      const frame: Element | null = owner.defaultView?.frameElement ?? null
-      current = frame instanceof Element ? frame : null
+    const ownerDoc: Document = current.ownerDocument
+    if (ownerDoc !== document && current.parentElement == null) {
+      const frameEl: Element | null | undefined = ownerDoc.defaultView?.frameElement
+      current = frameEl instanceof Element ? frameEl : null
       continue
     }
 
