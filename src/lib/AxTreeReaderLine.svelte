@@ -5,9 +5,13 @@
   let {
     line,
     focused = false,
+    searchMatch = false,
+    searchCurrent = false,
   }: {
     line: ReaderLineItem
     focused?: boolean
+    searchMatch?: boolean
+    searchCurrent?: boolean
   } = $props()
 
   // The "link" token is redundant with the link styling/chip, so drop it.
@@ -51,6 +55,8 @@
     class="sr-line sr-heading"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-tag sr-tag-heading" aria-hidden="true">H{line.headingLevel ?? 2}</span>
@@ -62,6 +68,8 @@
     class="sr-line sr-image"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-tag sr-tag-image" aria-hidden="true">IMG</span>
@@ -77,6 +85,8 @@
     class="sr-line sr-link"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-link-icon" aria-hidden="true">↗</span>
@@ -88,6 +98,8 @@
     class="sr-line sr-button"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <button type="button" disabled>{line.label ?? 'Button'}</button>
@@ -98,6 +110,8 @@
     class="sr-line sr-control"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-tag sr-tag-control">{line.role}</span>
@@ -109,6 +123,8 @@
     class="sr-line sr-listitem"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left="calc({pad} + 1.25rem)"
   >
     <span class="sr-list-bullet" aria-hidden="true">•</span>
@@ -121,6 +137,8 @@
     data-role={line.landmarkRole}
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:margin-left="{line.depth * 0.75}rem"
   >
     <span class="sr-landmark-label">{line.landmarkRole}</span>
@@ -134,6 +152,8 @@
     class="sr-line sr-table"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-tag sr-tag-table" aria-hidden="true">TABLE</span>
@@ -145,6 +165,8 @@
     class="sr-line sr-row"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-tag sr-tag-row" aria-hidden="true">ROW</span>
@@ -156,6 +178,8 @@
     class="sr-line sr-cell"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <span class="sr-tag sr-tag-cell" aria-hidden="true">{line.role ?? 'cell'}</span>
@@ -171,6 +195,8 @@
     class:sr-span={genericTag === 'span'}
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     <svelte:element this={genericTag === 'span' ? 'span' : 'p'} class="sr-text">
@@ -183,6 +209,8 @@
     class="sr-line sr-text"
     data-node-id={line.focusId}
     class:sr-focused={focused}
+    class:sr-search-match={searchMatch}
+    class:sr-search-current={searchCurrent}
     style:padding-left={pad}
   >
     {#if line.label}<span>{line.label}</span>{/if}

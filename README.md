@@ -12,6 +12,7 @@ Built with **Svelte 5**, **TypeScript**, and **Vite**, using [@crxjs/vite-plugin
 - **DOM-linked focus** — content script and CDP linker share a body-relative path scheme (`body.0.1…`); CDP nodes are linked via `backendDOMNodeId` so focus tracking matches the page
 - **Screen reader view** — readable, speech-oriented rendering of the tree (landmarks, headings, links, form controls with their values, etc.); links, buttons and controls without an accessible name are flagged
 - **Rotor-style filter** — show only headings, landmarks, links, or buttons & form controls, with counts for each
+- **Find in reader** — search by name, role or notes; jump matches with Enter / buttons (⌘/Ctrl+F focuses the field)
 - **Raw JSON** — full tree payload for debugging
 - **Live updates** — DOM observers and focus listeners trigger CDP re-capture when the page changes, focus moves, the active tab switches, or the page navigates (including SPA `pushState` / `replaceState` routes, via `tabs.onUpdated` and the Navigation API). Captures are debounced and throttled to roughly the time the previous capture took, so busy pages can't monopolise CDP.
 - **Per-window panels** — each window's side panel only receives updates for that window's active tab

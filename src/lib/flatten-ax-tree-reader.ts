@@ -507,6 +507,62 @@ export function findReaderJumpIndex(
   return undefined
 }
 
+/** Flattened searchable text for a reader line (label, role, notes, kind). */
+export function readerLineSearchText(line: ReaderLineItem): string {
+  return [
+    line.kind,
+    line.role,
+    line.landmarkRole,
+    line.label,
+    line.notes,
+    ...(line.noteTokens ?? []),
+    line.headingLevel != null ? `h${line.headingLevel}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
+}
+
+/**
+ * Indexes of reader lines whose searchable text contains `query` (case-insensitive
+ * substring). Empty/whitespace queries match nothing so the UI can clear highlights.
+ */
+export function findMatchingReaderLineIndexes(lines: ReaderLineItem[], query: string): number[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+
+  const indexes: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (readerLineSearchText(lines[i]!).includes(needle)) indexes.push(i)
+  }
+  return indexes
+}
+
+/** Next/previous match index within `matchIndexes`, wrapping. */
+export function findNextSearchMatchIndex(
+  matchIndexes: readonly number[],
+  currentLineIndex: number | undefined,
+  direction: 1 | -1,
+): number | undefined {
+  if (matchIndexes.length === 0) return undefined
+  if (currentLineIndex == null) {
+    return direction === 1 ? matchIndexes[0] : matchIndexes[matchIndexes.length - 1]
+  }
+
+  if (direction === 1) {
+    for (const index of matchIndexes) {
+      if (index > currentLineIndex) return index
+    }
+    return matchIndexes[0]
+  }
+
+  for (let i = matchIndexes.length - 1; i >= 0; i--) {
+    const index = matchIndexes[i]!
+    if (index < currentLineIndex) return index
+  }
+  return matchIndexes[matchIndexes.length - 1]
+}
+
 export function findVisibleLineRange(
   lineOffsets: number[],
   scrollTop: number,

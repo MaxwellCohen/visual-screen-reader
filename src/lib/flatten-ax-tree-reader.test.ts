@@ -3,10 +3,13 @@ import type { AxTreeNode } from '../shared/ax-tree'
 import {
   countReaderLinesByFilter,
   filterReaderTree,
+  findMatchingReaderLineIndexes,
+  findNextSearchMatchIndex,
   findReaderJumpIndex,
   flattenAxTreeForReader,
   isReaderFilter,
   READER_JUMP_KEYS,
+  readerLineSearchText,
   readerLinesToHtml,
   resolveFocusedReaderLineIndex,
 } from './flatten-ax-tree-reader'
@@ -322,6 +325,38 @@ describe('reader presentation', () => {
       { kind: 'cell', role: 'rowheader', label: 'Ada' },
       { kind: 'cell', role: 'cell', label: '10', noteTokens: expect.arrayContaining(['row 2', 'column 2']) },
     ])
+  })
+
+  it('searches reader lines by label, role and notes', () => {
+    const lines = flattenAxTreeForReader([
+      {
+        nodeId: 'root',
+        ignored: false,
+        role: 'generic',
+        children: [
+          { nodeId: 'h', ignored: false, role: 'heading', name: 'Pricing plans', level: 2, children: [] },
+          {
+            nodeId: 'a',
+            ignored: false,
+            role: 'link',
+            name: 'Docs',
+            attributes: { href: 'https://example.com/docs' },
+            children: [],
+          },
+          { nodeId: 'btn', ignored: false, role: 'button', name: 'Buy plan', children: [] },
+        ],
+      },
+    ]).lines
+
+    expect(readerLineSearchText(lines[0]!)).toContain('pricing plans')
+    expect(findMatchingReaderLineIndexes(lines, 'plan')).toEqual([0, 2])
+    expect(findMatchingReaderLineIndexes(lines, 'LINK')).toEqual([1])
+    expect(findMatchingReaderLineIndexes(lines, 'example.com')).toEqual([1])
+    expect(findMatchingReaderLineIndexes(lines, '   ')).toEqual([])
+    expect(findNextSearchMatchIndex([0, 2], 0, 1)).toBe(2)
+    expect(findNextSearchMatchIndex([0, 2], 2, 1)).toBe(0)
+    expect(findNextSearchMatchIndex([0, 2], 2, -1)).toBe(0)
+    expect(findNextSearchMatchIndex([0, 2], undefined, -1)).toBe(2)
   })
 
   it('jumps to the next and previous matching reader line', () => {
