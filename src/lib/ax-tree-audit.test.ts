@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AxTreeNode } from '../shared/ax-tree'
-import { auditAxTree, auditIssueSummary } from './ax-tree-audit'
+import { auditAxTree, auditIssueSummary, auditIssuesToText } from './ax-tree-audit'
 
 function node(
   partial: Partial<AxTreeNode> & Pick<AxTreeNode, 'nodeId'>,
@@ -49,6 +49,23 @@ describe('auditAxTree', () => {
     expect(auditIssueSummary(audit)).toBe(
       '2 unnamed controls · 1 unlabeled image · 1 skipped heading',
     )
+  })
+
+  it('formats a plain-text audit report', () => {
+    const audit = auditAxTree([
+      {
+        nodeId: 'root',
+        ignored: false,
+        role: 'generic',
+        children: [
+          { nodeId: 'img', domNodeId: 'body.0', ignored: false, role: 'image', children: [] },
+        ],
+      },
+    ])
+    const text = auditIssuesToText(audit, 'https://example.com')
+    expect(text).toContain('URL: https://example.com')
+    expect(text).toContain('unlabeled image')
+    expect(text).toContain('[body.0]')
   })
 
   it('ignores aria-hidden subtrees and named images', () => {

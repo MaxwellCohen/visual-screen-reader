@@ -2,11 +2,13 @@ import type {
   ContentRequest,
   DomAxTreeResultMessage,
   DomAxTreeUpdatedMessage,
+  DomElementPickedMessage,
   DomFocusChangedMessage,
   DomFocusResultMessage,
   GetAxTreeMessage,
   HighlightDomNodeMessage,
   HighlightDomNodeResultMessage,
+  SetPickingMessage,
   SidePanelPushMessage,
 } from '../shared/messages'
 import { parseSidePanelPortName, USE_CDP_KEY } from '../shared/messages'
@@ -93,7 +95,11 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => {
     if (sidePanelPorts.get(windowId) !== port) return
     sidePanelPorts.delete(windowId)
-    void watchSession.stopWatchingWindow(windowId)
+    void (async () => {
+      const tab = await queryActiveTabInWindow(windowId)
+      if (tab?.id != null) await sendToContent(tab.id, { type: 'SET_PICKING', picking: false })
+      await watchSession.stopWatchingWindow(windowId)
+    })()
   })
 })
 
@@ -118,6 +124,52 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const update = message as DomFocusChangedMessage
     watchSession.handleFocusChange(sender.tab?.id, sender.tab?.windowId, update.nodeId)
     return
+  }
+
+  if (message?.type === 'DOM_ELEMENT_PICKED') {
+    const picked = message as DomElementPickedMessage
+    const tabId = sender.tab?.id
+    const windowId = sender.tab?.windowId
+    if (tabId == null || windowId == null) return
+    try {
+      sidePanelPorts.get(windowId)?.postMessage({
+        type: 'AX_TREE_PICKED',
+        tabId,
+        nodeId: picked.nodeId,
+      } satisfies SidePanelPushMessage)
+    } catch {
+      // Port disconnected.
+    }
+    return
+  }
+
+  if (message?.type === 'DOM_ELEMENT_PICK_CANCELLED') {
+    const tabId = sender.tab?.id
+    const windowId = sender.tab?.windowId
+    if (tabId == null || windowId == null) return
+    try {
+      sidePanelPorts.get(windowId)?.postMessage({
+        type: 'AX_TREE_PICK_CANCELLED',
+        tabId,
+      } satisfies SidePanelPushMessage)
+    } catch {
+      // Port disconnected.
+    }
+    return
+  }
+
+  if (message?.type === 'SET_PICKING') {
+    const { windowId, picking } = message as SetPickingMessage
+    void (async () => {
+      const tab = await queryActiveTabInWindow(windowId)
+      if (tab?.id == null) {
+        sendResponse({ ok: false })
+        return
+      }
+      await sendToContent(tab.id, { type: 'SET_PICKING', picking })
+      sendResponse({ ok: true })
+    })()
+    return true
   }
 
   if (message?.type === 'HIGHLIGHT_DOM_NODE') {

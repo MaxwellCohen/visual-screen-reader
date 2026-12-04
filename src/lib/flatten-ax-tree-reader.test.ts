@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AxTreeNode } from '../shared/ax-tree'
 import {
+  buildReaderOutline,
   countReaderLinesByFilter,
   filterReaderTree,
   findMatchingReaderLineIndexes,
@@ -446,6 +447,25 @@ describe('reader presentation', () => {
       expect(controls.lines.map((line) => line.label)).toEqual(['Query', 'Go'])
       expect(resolveFocusedReaderLineIndex(controls, 'body.4')).toBe(1)
       expect(filterReaderTree(full, 'all')).toBe(full)
+    })
+
+    it('builds a document outline of landmarks and headings', () => {
+      const outline = buildReaderOutline(flattenAxTreeForReader(roots).lines)
+      expect(outline).toEqual([
+        {
+          focusId: 'body.0',
+          kind: 'landmark',
+          label: '(unnamed)',
+          landmarkRole: 'navigation',
+        },
+        {
+          focusId: 'body.1',
+          kind: 'heading',
+          label: 'Title',
+          headingLevel: 1,
+        },
+      ])
+      expect(buildReaderOutline([])).toEqual([])
     })
   })
 
