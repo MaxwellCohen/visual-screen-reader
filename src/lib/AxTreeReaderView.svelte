@@ -333,7 +333,10 @@
   .ax-speech-output :global(.sr-line.sr-button:hover),
   .ax-speech-output :global(.sr-line.sr-control:hover),
   .ax-speech-output :global(.sr-line.sr-listitem:hover),
-  .ax-speech-output :global(.sr-line.sr-landmark:hover) {
+  .ax-speech-output :global(.sr-line.sr-landmark:hover),
+  .ax-speech-output :global(.sr-line.sr-table:hover),
+  .ax-speech-output :global(.sr-line.sr-row:hover),
+  .ax-speech-output :global(.sr-line.sr-cell:hover) {
     background: color-mix(in srgb, var(--text-h) 7%, transparent);
   }
 

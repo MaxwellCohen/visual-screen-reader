@@ -269,6 +269,61 @@ describe('reader presentation', () => {
     )
   })
 
+  it('renders tables with row and column positions', () => {
+    const document = flattenAxTreeForReader([
+      {
+        nodeId: 'table',
+        ignored: false,
+        role: 'table',
+        children: [
+          { nodeId: 'caption', ignored: false, role: 'caption', name: 'Scores', children: [] },
+          {
+            nodeId: 'thead',
+            ignored: false,
+            role: 'rowgroup',
+            children: [
+              {
+                nodeId: 'hrow',
+                ignored: false,
+                role: 'row',
+                children: [
+                  { nodeId: 'c1', ignored: false, role: 'columnheader', name: 'Name', children: [] },
+                  { nodeId: 'c2', ignored: false, role: 'columnheader', name: 'Pts', children: [] },
+                ],
+              },
+            ],
+          },
+          {
+            nodeId: 'tbody',
+            ignored: false,
+            role: 'rowgroup',
+            children: [
+              {
+                nodeId: 'drow',
+                ignored: false,
+                role: 'row',
+                children: [
+                  { nodeId: 'r1', ignored: false, role: 'rowheader', name: 'Ada', children: [] },
+                  { nodeId: 'd1', ignored: false, role: 'cell', name: '10', children: [] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ])
+
+    expect(document.lines).toMatchObject([
+      { kind: 'table', label: 'Scores' },
+      { kind: 'row', label: 'Row 1', notes: 'row 1' },
+      { kind: 'cell', role: 'columnheader', label: 'Name', noteTokens: expect.arrayContaining(['column header', 'row 1', 'column 1']) },
+      { kind: 'cell', role: 'columnheader', label: 'Pts', noteTokens: expect.arrayContaining(['column 2']) },
+      { kind: 'row', label: 'Row 2', notes: 'row 2' },
+      { kind: 'cell', role: 'rowheader', label: 'Ada' },
+      { kind: 'cell', role: 'cell', label: '10', noteTokens: expect.arrayContaining(['row 2', 'column 2']) },
+    ])
+  })
+
   it('jumps to the next and previous matching reader line', () => {
     const lines = flattenAxTreeForReader([
       {

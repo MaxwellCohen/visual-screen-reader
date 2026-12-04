@@ -28,6 +28,9 @@ export type ReaderLineKind =
   | 'control'
   | 'listitem'
   | 'landmark'
+  | 'table'
+  | 'row'
+  | 'cell'
 
 export interface ReaderLineItem {
   focusId: string
@@ -65,6 +68,9 @@ export const READER_LINE_HEIGHTS: Record<ReaderLineKind, number> = {
   control: 30,
   listitem: 30,
   landmark: 64,
+  table: 40,
+  row: 28,
+  cell: 30,
 }
 
 export const VIRTUALIZE_LINE_THRESHOLD = 150
@@ -124,28 +130,75 @@ export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree
     return lineIndex
   }
 
-  function walk(node: AxTreeNode, parentLabel: string | undefined, depth: number): void {
+  function walkTableRows(nodes: AxTreeNode[], depth: number, rowCounter: { row: number }): void {
+    for (const child of nodes) {
+      const role = child.role?.toLowerCase() ?? 'generic'
+      if (role === 'rowgroup' || role === 'generic') {
+        recordFocus(getAxTreeFocusId(child), Math.max(0, lines.length))
+        walkTableRows(child.children, depth, rowCounter)
+        continue
+      }
+      walk(child, undefined, depth, rowCounter)
+    }
+  }
+
+  function walkTableCell(
+    node: AxTreeNode,
+    depth: number,
+    rowNumber: number | undefined,
+    columnNumber: number | undefined,
+  ): void {
+    const focusId = getAxTreeFocusId(node)
+    const role = (node.role ?? 'cell').toLowerCase()
+    const label = getSpeakableLabel(node)
+    const tokens = [
+      role === 'columnheader' ? 'column header' : role === 'rowheader' ? 'row header' : 'cell',
+      ...(rowNumber != null ? [`row ${rowNumber}`] : []),
+      ...(columnNumber != null ? [`column ${columnNumber}`] : []),
+      ...getRoleNotes(node).filter((token) => token !== 'link'),
+      ...getStateNotes(node),
+    ]
+    const lineIndex = pushLine(focusId, depth, {
+      kind: 'cell',
+      label,
+      ...noteFieldsFrom(tokens),
+      dedup: true,
+      role,
+    })
+    if (hasInteractiveDescendants(node)) {
+      for (const child of node.children) walk(child, label, depth + 1)
+    } else {
+      recordDescendantFocus(node, lineIndex)
+    }
+  }
+
+  function walk(
+    node: AxTreeNode,
+    parentLabel: string | undefined,
+    depth: number,
+    tableRow?: { row: number },
+  ): void {
     const label = getSpeakableLabel(node)
     const stateNotes = getStateNotes(node)
     const roleNotes = getRoleNotes(node)
     const noteTokens = [...roleNotes, ...stateNotes]
     const noteFields = noteFieldsFrom(noteTokens)
     const dedup = shouldDedupChildren(node)
-    const role = node.role ?? 'generic'
+    const role = (node.role ?? 'generic').toLowerCase()
     const focusId = getAxTreeFocusId(node)
     const hLevel = headingLevel(node.level)
     const redundantText = isRedundantTextNode(node, parentLabel)
 
     if (redundantText) {
       const before = lines.length
-      for (const child of node.children) walk(child, label, depth)
+      for (const child of node.children) walk(child, label, depth, tableRow)
       recordFocus(focusId, lines.length > before ? before : Math.max(0, lines.length - 1))
       return
     }
 
     if (node.ignored) {
       const before = lines.length
-      for (const child of node.children) walk(child, parentLabel, depth)
+      for (const child of node.children) walk(child, parentLabel, depth, tableRow)
       recordFocus(focusId, lines.length > before ? before : Math.max(0, lines.length - 1))
       return
     }
@@ -253,6 +306,65 @@ export function flattenAxTreeForReader(roots: AxTreeNode[]): FlattenedReaderTree
     if (role === 'listitem') {
       pushLine(focusId, depth, { kind: 'listitem', label, ...noteFields, dedup: false, role })
       for (const child of node.children) walk(child, label, depth + 1)
+      return
+    }
+
+    if (role === 'table') {
+      const caption =
+        node.children.find((child) => child.role?.toLowerCase() === 'caption')?.name ?? label
+      pushLine(focusId, depth, {
+        kind: 'table',
+        label: caption,
+        ...noteFields,
+        dedup: false,
+        role: 'table',
+      })
+      const rowCounter = { row: 0 }
+      walkTableRows(node.children, depth + 1, rowCounter)
+      return
+    }
+
+    if (role === 'caption') {
+      // Announced on the table line; keep focus mapping only.
+      recordFocus(focusId, Math.max(0, lines.length - 1))
+      return
+    }
+
+    if (role === 'rowgroup') {
+      recordFocus(focusId, Math.max(0, lines.length))
+      if (tableRow) walkTableRows(node.children, depth, tableRow)
+      else for (const child of node.children) walk(child, parentLabel, depth)
+      return
+    }
+
+    if (role === 'row') {
+      const rowNumber = tableRow ? ++tableRow.row : undefined
+      const rowNotes = noteFieldsFrom([
+        ...(rowNumber != null ? [`row ${rowNumber}`] : []),
+        ...noteTokens,
+      ])
+      pushLine(focusId, depth, {
+        kind: 'row',
+        label: label || (rowNumber != null ? `Row ${rowNumber}` : undefined),
+        ...rowNotes,
+        dedup: false,
+        role: 'row',
+      })
+      let column = 0
+      for (const child of node.children) {
+        const childRole = child.role?.toLowerCase() ?? ''
+        if (childRole === 'cell' || childRole === 'columnheader' || childRole === 'rowheader' || childRole === 'gridcell') {
+          column += 1
+          walkTableCell(child, depth + 1, rowNumber, column)
+        } else {
+          walk(child, label, depth + 1, tableRow)
+        }
+      }
+      return
+    }
+
+    if (role === 'cell' || role === 'columnheader' || role === 'rowheader' || role === 'gridcell') {
+      walkTableCell(node, depth, tableRow?.row, undefined)
       return
     }
 
@@ -508,6 +620,26 @@ export function readerLinesToHtml(lines: ReaderLineItem[]): string {
           : ''
         parts.push(
           `<section class="sr-landmark" data-role="${role}" data-node-id="${line.focusId}"><span class="sr-landmark-label">${role}</span>${name}${notes}</section>`,
+        )
+        break
+      }
+      case 'table': {
+        const label = line.label ? escapeHtml(line.label) : 'Table'
+        parts.push(
+          `<div class="sr-table" data-node-id="${line.focusId}"><span class="sr-tag">table</span> ${label}${notes}</div>`,
+        )
+        break
+      }
+      case 'row': {
+        const label = line.label ? escapeHtml(line.label) : 'Row'
+        parts.push(`<div class="sr-row" data-node-id="${line.focusId}">${label}${notes}</div>`)
+        break
+      }
+      case 'cell': {
+        const role = escapeHtml(line.role ?? 'cell')
+        const label = line.label ? escapeHtml(line.label) : ''
+        parts.push(
+          `<div class="sr-cell" data-node-id="${line.focusId}"><span class="sr-tag">${role}</span> ${label}${notes}</div>`,
         )
         break
       }

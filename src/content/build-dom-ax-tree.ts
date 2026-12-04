@@ -26,6 +26,9 @@ const NAME_FROM_CONTENT_ROLES = new Set([
   'checkbox',
   'radio',
   'switch',
+  'columnheader',
+  'rowheader',
+  'caption',
 ])
 
 /** `<header>`/`<footer>` are only page landmarks outside sectioning content. */
@@ -64,8 +67,15 @@ function getImplicitRole(el: Element): string {
   if (tag === 'footer') return isScopedToSection(el) ? 'generic' : 'contentinfo'
   if (tag === 'form') return 'form'
   if (tag === 'table') return 'table'
+  if (tag === 'caption') return 'caption'
+  if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') return 'rowgroup'
   if (tag === 'tr') return 'row'
-  if (tag === 'td' || tag === 'th') return 'cell'
+  if (tag === 'th') {
+    const scope = el.getAttribute('scope')?.toLowerCase()
+    if (scope === 'row' || scope === 'rowgroup') return 'rowheader'
+    return 'columnheader'
+  }
+  if (tag === 'td') return 'cell'
 
   if (tag === 'input' && el instanceof HTMLInputElement) {
     const type = el.type || 'text'

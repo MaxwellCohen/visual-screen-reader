@@ -159,6 +159,23 @@ describe('build-dom-ax-tree heuristics', () => {
     expect(findByRole(tree, 'paragraph')[0]?.nodeId).toBe('body.1')
   })
 
+  it('maps table header scopes to columnheader and rowheader', () => {
+    document.body.innerHTML = `
+      <table>
+        <caption>Scores</caption>
+        <thead><tr><th>Name</th><th>Pts</th></tr></thead>
+        <tbody><tr><th scope="row">Ada</th><td>10</td></tr></tbody>
+      </table>
+    `
+    const tree = buildDomAxTree()
+    expect(findByRole(tree, 'table')).toHaveLength(1)
+    expect(findByRole(tree, 'caption')[0]?.name).toBe('Scores')
+    expect(findByRole(tree, 'columnheader').map((node) => node.name)).toEqual(['Name', 'Pts'])
+    expect(findByRole(tree, 'rowheader')[0]?.name).toBe('Ada')
+    expect(findByRole(tree, 'cell')[0]?.name).toBeUndefined()
+    expect(findByRole(tree, 'cell')[0]?.content).toBe('10')
+  })
+
   it('indexes open shadow roots under $s without shifting light-DOM paths', () => {
     document.body.innerHTML = '<div id="host"><span>light</span></div><p>after</p>'
     const host = document.getElementById('host')!

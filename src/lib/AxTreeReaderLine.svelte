@@ -129,6 +129,39 @@
     {/if}
     {@render pills()}
   </section>
+{:else if line.kind === 'table'}
+  <div
+    class="sr-line sr-table"
+    data-node-id={line.focusId}
+    class:sr-focused={focused}
+    style:padding-left={pad}
+  >
+    <span class="sr-tag sr-tag-table" aria-hidden="true">TABLE</span>
+    {#if line.label}<span class="sr-table-name">{line.label}</span>{/if}
+    {@render pills()}
+  </div>
+{:else if line.kind === 'row'}
+  <div
+    class="sr-line sr-row"
+    data-node-id={line.focusId}
+    class:sr-focused={focused}
+    style:padding-left={pad}
+  >
+    <span class="sr-tag sr-tag-row" aria-hidden="true">ROW</span>
+    {#if line.label}<span>{line.label}</span>{/if}
+    {@render pills()}
+  </div>
+{:else if line.kind === 'cell'}
+  <div
+    class="sr-line sr-cell"
+    data-node-id={line.focusId}
+    class:sr-focused={focused}
+    style:padding-left={pad}
+  >
+    <span class="sr-tag sr-tag-cell" aria-hidden="true">{line.role ?? 'cell'}</span>
+    {#if line.label}<span class="sr-cell-label">{line.label}</span>{/if}
+    {@render pills()}
+  </div>
 {:else if line.kind === 'generic'}
   {@const genericTag = line.genericTag ?? 'div'}
   <svelte:element
