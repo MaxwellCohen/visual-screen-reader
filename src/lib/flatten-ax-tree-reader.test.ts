@@ -6,6 +6,7 @@ import {
   findMatchingReaderLineIndexes,
   findNextSearchMatchIndex,
   findReaderJumpIndex,
+  findVisibleLineRange,
   flattenAxTreeForReader,
   isReaderFilter,
   READER_JUMP_KEYS,
@@ -325,6 +326,13 @@ describe('reader presentation', () => {
       { kind: 'cell', role: 'rowheader', label: 'Ada' },
       { kind: 'cell', role: 'cell', label: '10', noteTokens: expect.arrayContaining(['row 2', 'column 2']) },
     ])
+  })
+
+  it('virtualizes visible line ranges with overscan', () => {
+    const offsets = [0, 30, 60, 90, 120, 150]
+    expect(findVisibleLineRange(offsets, 0, 50, 1)).toEqual({ start: 0, end: 3 })
+    expect(findVisibleLineRange(offsets, 65, 40, 0)).toEqual({ start: 2, end: 4 })
+    expect(findVisibleLineRange([0], 0, 100)).toEqual({ start: 0, end: 0 })
   })
 
   it('searches reader lines by label, role and notes', () => {
