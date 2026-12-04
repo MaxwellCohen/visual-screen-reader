@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { auditAxTree, auditIssueSummary, type AuditIssue } from '../lib/ax-tree-audit'
+  import {
+    auditAxTree,
+    auditIssueSummary,
+    auditIssuesToText,
+    type AuditIssue,
+  } from '../lib/ax-tree-audit'
   import AxTreeJsonView from '../lib/AxTreeJsonView.svelte'
   import { axTreeToJsonString } from '../lib/flatten-ax-tree-json'
   import AxTreeReaderView from '../lib/AxTreeReaderView.svelte'
@@ -14,6 +19,7 @@
     type BackgroundResponse,
     type GetAxTreeMessage,
     type HighlightDomNodeMessage,
+    type SetPickingMessage,
     type SidePanelPushMessage,
   } from '../shared/messages'
 
@@ -45,12 +51,14 @@
   }
   let copyFeedback = $state<string | null>(null)
   let readerView: { getHtml: () => string } | undefined = $state()
+  // Speech controls live inside AxTreeReaderView (Speak / Speak from here / Stop).
   let copyFeedbackTimeout: ReturnType<typeof setTimeout> | undefined
   let readerRoots = $state.raw<AxTreeNode[] | null>(null)
   let readerFocusedNodeId = $state<string | null>(null)
   let windowId: number | null = null
   const cdpSupported = chrome.runtime.getManifest().permissions?.includes('debugger') ?? false
   let useCdp = $state(false)
+  let picking = $state(false)
 
   async function setUseCdp(value: boolean): Promise<void> {
     useCdp = value
@@ -80,7 +88,9 @@
   const focusedLabel = $derived(
     focusedNode ? getSpeakableLabel(focusedNode) ?? focusedNode.role ?? 'Element' : null,
   )
-  const audit = $derived(roots ? auditAxTree(roots) : null)
+  // Expensive on huge trees — only walk when the user opens the audit panel.
+  let auditOpen = $state(false)
+  const audit = $derived(roots && auditOpen ? auditAxTree(roots) : null)
   const auditSummary = $derived(audit ? auditIssueSummary(audit) : '')
 
   function jumpToIssue(issue: AuditIssue): void {
@@ -102,6 +112,26 @@
     } catch {
       // Content script may be missing on restricted pages or before reload.
     }
+  }
+
+  async function setPicking(next: boolean): Promise<void> {
+    if (windowId == null) return
+    picking = next
+    const request: SetPickingMessage = { type: 'SET_PICKING', windowId, picking: next }
+    try {
+      await chrome.runtime.sendMessage(request)
+    } catch {
+      picking = false
+    }
+  }
+
+  function applyPickedNode(nodeId: string): void {
+    picking = false
+    setView('tree')
+    focusedNodeId = nodeId
+    readerFocusedNodeId = nodeId
+    if (roots) readerRoots = roots
+    void highlightPageNode(nodeId)
   }
 
   function showCopyFeedback(message: string): void {
@@ -150,6 +180,15 @@
     }
   }
 
+  async function copyAuditReport(): Promise<void> {
+    if (!audit) return
+    try {
+      await copyText(auditIssuesToText(audit, url))
+    } catch (err) {
+      showCopyFeedback(err instanceof Error ? err.message : 'Copy failed')
+    }
+  }
+
   function applyAxTreeResult(response: AxTreeResultMessage): void {
     tabId = response.tabId
     tabTitle = response.tabTitle
@@ -185,6 +224,18 @@
       if (tabId != null && message.tabId !== tabId) return
       focusedNodeId = message.nodeId
       if (view === 'tree') readerFocusedNodeId = message.nodeId
+      return
+    }
+
+    if (message.type === 'AX_TREE_PICKED') {
+      if (tabId != null && message.tabId !== tabId) return
+      applyPickedNode(message.nodeId)
+      return
+    }
+
+    if (message.type === 'AX_TREE_PICK_CANCELLED') {
+      if (tabId != null && message.tabId !== tabId) return
+      picking = false
       return
     }
 
@@ -263,6 +314,13 @@
     return () => {
       disposed = true
       if (copyFeedbackTimeout) clearTimeout(copyFeedbackTimeout)
+      if (picking && windowId != null) {
+        void chrome.runtime.sendMessage({
+          type: 'SET_PICKING',
+          windowId,
+          picking: false,
+        } satisfies SetPickingMessage)
+      }
       port?.disconnect()
     }
   })
@@ -281,6 +339,18 @@
         <button
           type="button"
           class="refresh-btn"
+          class:active={picking}
+          onclick={() => void setPicking(!picking)}
+          disabled={!live && !roots}
+          aria-pressed={picking}
+          title="Click an element on the page to select it in the reader (Esc cancels)"
+          aria-label={picking ? 'Cancel element picker' : 'Pick element on page'}
+        >
+          {picking ? 'Picking…' : 'Pick'}
+        </button>
+        <button
+          type="button"
+          class="refresh-btn"
           onclick={() => captureTree()}
           disabled={loading}
           aria-busy={loading}
@@ -290,6 +360,10 @@
         </button>
       </div>
     </div>
+
+    {#if picking}
+      <p class="status" aria-live="polite">Click an element on the page — Esc cancels.</p>
+    {/if}
 
     {#if cdpSupported}
       <label class="cdp-toggle" title="CDP is more accurate but makes Chrome show a 'started debugging this browser' bar">
@@ -362,21 +436,43 @@
         {/if}
       </div>
 
-      {#if audit && audit.issues.length > 0}
-        <details class="audit">
-          <summary class="audit-summary">{auditSummary}</summary>
-          <ul class="audit-list">
-            {#each audit.issues as issue, index (`${issue.kind}:${issue.focusId}:${index}`)}
-              <li>
-                <button type="button" class="audit-item" onclick={() => jumpToIssue(issue)}>
-                  <span class="audit-kind">{issue.kind.replaceAll('-', ' ')}</span>
-                  <span class="audit-label">{issue.label}</span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {/if}
+      <details
+        class="audit"
+        ontoggle={(event) => {
+          auditOpen = event.currentTarget.open
+        }}
+      >
+        <summary class="audit-summary">
+          {#if !auditOpen}
+            Check for common issues
+          {:else if audit && audit.issues.length > 0}
+            {auditSummary}
+          {:else}
+            No common issues found
+          {/if}
+        </summary>
+        {#if audit}
+          <div class="audit-actions">
+            <button type="button" class="copy-btn" onclick={() => void copyAuditReport()}>
+              {copyFeedback === 'Copied!' ? 'Copied!' : 'Copy report'}
+            </button>
+          </div>
+          {#if audit.issues.length > 0}
+            <ul class="audit-list">
+              {#each audit.issues as issue, index (`${issue.kind}:${issue.focusId}:${index}`)}
+                <li>
+                  <button type="button" class="audit-item" onclick={() => jumpToIssue(issue)}>
+                    <span class="audit-kind">{issue.kind.replaceAll('-', ' ')}</span>
+                    <span class="audit-label">{issue.label}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="status">No unnamed controls, unlabeled images, or skipped headings.</p>
+          {/if}
+        {/if}
+      </details>
     {/if}
   </header>
 
@@ -477,6 +573,12 @@
 
   .refresh-btn:hover:not(:disabled) {
     background: color-mix(in srgb, var(--bg) 75%, var(--text-h));
+  }
+
+  .refresh-btn.active {
+    background: color-mix(in srgb, #ca8a04 22%, var(--bg));
+    border-color: color-mix(in srgb, #ca8a04 55%, transparent);
+    color: color-mix(in srgb, #9a3412 85%, var(--text-h));
   }
 
   .refresh-btn:focus-visible,
@@ -583,6 +685,10 @@
     cursor: pointer;
     color: color-mix(in srgb, #b45309 85%, var(--text-h));
     font-weight: 600;
+  }
+
+  .audit-actions {
+    margin: 0.25rem 0;
   }
 
   .audit-list {
