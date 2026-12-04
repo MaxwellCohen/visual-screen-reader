@@ -5,6 +5,8 @@ import type {
   DomFocusChangedMessage,
   DomFocusResultMessage,
   GetAxTreeMessage,
+  HighlightDomNodeMessage,
+  HighlightDomNodeResultMessage,
   SidePanelPushMessage,
 } from '../shared/messages'
 import { parseSidePanelPortName, USE_CDP_KEY } from '../shared/messages'
@@ -116,6 +118,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const update = message as DomFocusChangedMessage
     watchSession.handleFocusChange(sender.tab?.id, sender.tab?.windowId, update.nodeId)
     return
+  }
+
+  if (message?.type === 'HIGHLIGHT_DOM_NODE') {
+    const { windowId, nodeId } = message as HighlightDomNodeMessage
+    void (async () => {
+      const tab = await queryActiveTabInWindow(windowId)
+      if (tab?.id == null) {
+        sendResponse({ type: 'HIGHLIGHT_DOM_NODE_RESULT', ok: false } satisfies HighlightDomNodeResultMessage)
+        return
+      }
+      const response = await sendToContent<HighlightDomNodeResultMessage>(tab.id, {
+        type: 'HIGHLIGHT_DOM_NODE',
+        nodeId,
+      })
+      sendResponse(response ?? { type: 'HIGHLIGHT_DOM_NODE_RESULT', ok: false })
+    })()
+    return true
   }
 
   if (message?.type !== 'GET_AX_TREE') return

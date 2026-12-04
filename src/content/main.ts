@@ -1,6 +1,11 @@
 import { countAxTreeNodes } from '../shared/ax-tree'
-import type { DomAxTreeResultMessage, DomFocusResultMessage } from '../shared/messages'
+import type {
+  DomAxTreeResultMessage,
+  DomFocusResultMessage,
+  HighlightDomNodeResultMessage,
+} from '../shared/messages'
 import { buildDomAxTree, getFocusedAxTreeNodeId } from './build-dom-ax-tree'
+import { highlightDomNode } from './highlight-dom-node'
 import { setAxTreeWatching, startAxTreeObserver } from './observe-ax-tree'
 
 if (window === window.top) {
@@ -14,6 +19,15 @@ if (window === window.top) {
       const response: DomFocusResultMessage = {
         type: 'DOM_FOCUS_RESULT',
         focusedNodeId: getFocusedAxTreeNodeId(),
+      }
+      sendResponse(response)
+      return
+    }
+
+    if (message?.type === 'HIGHLIGHT_DOM_NODE') {
+      const response: HighlightDomNodeResultMessage = {
+        type: 'HIGHLIGHT_DOM_NODE_RESULT',
+        ok: highlightDomNode(message.nodeId),
       }
       sendResponse(response)
       return

@@ -12,6 +12,7 @@
     type AxTreeResultMessage,
     type BackgroundResponse,
     type GetAxTreeMessage,
+    type HighlightDomNodeMessage,
     type SidePanelPushMessage,
   } from '../shared/messages'
 
@@ -75,6 +76,21 @@
     readerFocusedNodeId = issue.focusId
     if (roots) {
       readerRoots = roots
+    }
+    void highlightPageNode(issue.focusId)
+  }
+
+  async function highlightPageNode(nodeId: string): Promise<void> {
+    if (windowId == null || !nodeId.startsWith('body')) return
+    const request: HighlightDomNodeMessage = {
+      type: 'HIGHLIGHT_DOM_NODE',
+      windowId,
+      nodeId,
+    }
+    try {
+      await chrome.runtime.sendMessage(request)
+    } catch {
+      // Content script may be missing on restricted pages or before reload.
     }
   }
 
@@ -348,6 +364,11 @@
             bind:this={readerView}
             roots={readerRoots}
             focusedNodeId={readerFocusedNodeId}
+            onSelectNode={(nodeId) => {
+              focusedNodeId = nodeId
+              readerFocusedNodeId = nodeId
+              void highlightPageNode(nodeId)
+            }}
           />
         {/if}
       </div>

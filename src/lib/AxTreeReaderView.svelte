@@ -17,9 +17,12 @@
   let {
     roots,
     focusedNodeId = null,
+    onSelectNode = undefined,
   }: {
     roots: AxTreeNode[]
     focusedNodeId?: string | null
+    /** Fired when the user clicks a reader line (body-relative DOM path). */
+    onSelectNode?: (nodeId: string) => void
   } = $props()
 
   let container: HTMLDivElement | undefined = $state()
@@ -59,6 +62,15 @@
   function onScroll(): void {
     if (!container) return
     scrollTop = container.scrollTop
+  }
+
+  function onLineClick(event: MouseEvent): void {
+    if (!onSelectNode) return
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const line = target.closest<HTMLElement>('[data-node-id]')
+    const nodeId = line?.dataset.nodeId
+    if (nodeId) onSelectNode(nodeId)
   }
 
   function observeViewport(node: HTMLDivElement): { destroy: () => void } {
@@ -119,8 +131,10 @@
 
   <div
     class="ax-speech-output"
+    class:selectable={onSelectNode != null}
     bind:this={container}
     onscroll={onScroll}
+    onclick={onLineClick}
     use:observeViewport
   >
     {#if flattened.lines.length === 0}
@@ -188,6 +202,10 @@
     max-height: 70vh;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--text) 40%, transparent) transparent;
+  }
+
+  .ax-speech-output.selectable :global(.sr-line) {
+    cursor: pointer;
   }
 
   .virtual-track {

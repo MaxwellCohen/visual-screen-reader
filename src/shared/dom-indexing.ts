@@ -20,6 +20,24 @@ export function domNodeIdFromPath(pathFromBody: number[]): string {
     : `${DOM_ROOT_NODE_ID}.${pathFromBody.join('.')}`
 }
 
+/**
+ * Parse a body-relative path (`body`, `body.0.1`) into child indices.
+ * Returns null when the id is not a light-DOM path (e.g. a raw CDP node id).
+ */
+export function parseDomNodeIdPath(nodeId: string): number[] | null {
+  if (nodeId === DOM_ROOT_NODE_ID) return []
+  const prefix = `${DOM_ROOT_NODE_ID}.`
+  if (!nodeId.startsWith(prefix)) return null
+  const parts = nodeId.slice(prefix.length).split('.')
+  if (parts.length === 0 || parts.some((part) => part === '')) return null
+  const indices: number[] = []
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null
+    indices.push(Number(part))
+  }
+  return indices
+}
+
 export function isIgnoredDomTag(localName: string): boolean {
   return IGNORED_DOM_TAGS.has(localName.toLowerCase())
 }
