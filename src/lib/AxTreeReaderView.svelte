@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
   import type { AxTreeNode } from '../shared/ax-tree'
   import { READER_FILTER_KEY } from '../shared/messages'
   import AxTreeReaderLine from './AxTreeReaderLine.svelte'
   import {
+    buildReaderOutline,
     countReaderLinesByFilter,
     filterReaderTree,
     findMatchingReaderLineIndexes,
@@ -18,7 +19,9 @@
     resolveFocusedReaderLineIndex,
     VIRTUALIZE_LINE_THRESHOLD,
     type ReaderFilter,
+    type ReaderOutlineEntry,
   } from './flatten-ax-tree-reader'
+  import { createReaderSpeechController } from './reader-speech'
 
   let {
     roots,
@@ -39,6 +42,11 @@
   let filterReady = $state(false)
   let searchQuery = $state('')
   let searchInput: HTMLInputElement | undefined = $state()
+  let speaking = $state(false)
+  let speechJob = 0
+  const speechAvailable =
+    typeof globalThis !== 'undefined' && typeof globalThis.speechSynthesis !== 'undefined'
+  const speech = speechAvailable ? createReaderSpeechController() : null
 
   onMount(() => {
     void (async () => {
@@ -53,8 +61,13 @@
     })()
   })
 
+  onDestroy(() => {
+    speech?.stop()
+  })
+
   const fullTree = $derived(flattenAxTreeForReader(roots))
   const filterCounts = $derived(countReaderLinesByFilter(fullTree))
+  const outline = $derived(buildReaderOutline(fullTree.lines))
   const flattened = $derived(filterReaderTree(fullTree, filter))
   const activeFilterLabel = $derived(
     READER_FILTERS.find((option) => option.value === filter)?.label.toLowerCase() ?? '',
@@ -80,6 +93,41 @@
 
   export function getHtml(): string {
     return readerLinesToHtml(flattened.lines)
+  }
+
+  function stopSpeaking(): void {
+    speechJob += 1
+    speech?.stop()
+    speaking = false
+  }
+
+  async function speakFocused(): Promise<void> {
+    if (!speech || flattened.lines.length === 0) return
+    const index = focusedLineIndex ?? 0
+    const line = flattened.lines[index]
+    if (!line) return
+    const job = ++speechJob
+    speaking = true
+    try {
+      selectLineIndex(index)
+      await speech.speakLine(line)
+    } finally {
+      if (job === speechJob) speaking = false
+    }
+  }
+
+  async function speakFromFocused(): Promise<void> {
+    if (!speech || flattened.lines.length === 0) return
+    const start = focusedLineIndex ?? 0
+    const job = ++speechJob
+    speaking = true
+    try {
+      await speech.speakFrom(flattened.lines, start, (index) => {
+        if (job === speechJob) selectLineIndex(index)
+      })
+    } finally {
+      if (job === speechJob) speaking = false
+    }
   }
 
   function resetScroll(): void {
@@ -117,6 +165,20 @@
     const focusId = flattened.lines[lineIndex]?.focusId
     if (!focusId || !onSelectNode) return
     onSelectNode(focusId)
+  }
+
+  function jumpToOutlineEntry(entry: ReaderOutlineEntry): void {
+    if (!onSelectNode) return
+    const visible =
+      flattened.exactLineIndex.has(entry.focusId) || flattened.focusLineIndex.has(entry.focusId)
+    if (!visible) {
+      filter = 'all'
+      if (filterReady) {
+        void chrome.storage.local.set({ [READER_FILTER_KEY]: 'all' })
+      }
+    }
+    onSelectNode(entry.focusId)
+    void tick().then(() => container?.focus())
   }
 
   function clearSearch(): void {
@@ -266,6 +328,41 @@
     </p>
   </div>
 
+  {#if speechAvailable}
+    <div class="reader-speech" role="group" aria-label="Speech">
+      <button
+        type="button"
+        class="reader-search-btn"
+        onclick={() => void speakFocused()}
+        disabled={flattened.lines.length === 0 || speaking}
+        title="Speak the focused reader line"
+      >
+        Speak
+      </button>
+      <button
+        type="button"
+        class="reader-search-btn"
+        onclick={() => void speakFromFocused()}
+        disabled={flattened.lines.length === 0 || speaking}
+        title="Speak from the focused line to the end"
+      >
+        Speak from here
+      </button>
+      <button
+        type="button"
+        class="reader-search-btn"
+        onclick={stopSpeaking}
+        disabled={!speaking}
+        title="Stop speaking"
+      >
+        Stop
+      </button>
+      {#if speaking}
+        <span class="reader-search-count" aria-live="polite">Speaking…</span>
+      {/if}
+    </div>
+  {/if}
+
   <div class="reader-search">
     <label class="reader-search-label" for="reader-search-input">Find</label>
     <input
@@ -315,6 +412,43 @@
       </button>
     {/if}
   </div>
+
+  {#if outline.length > 0}
+    <details class="reader-outline">
+      <summary>
+        Outline ({outline.length})
+      </summary>
+      <nav class="reader-outline-nav" aria-label="Document outline">
+        <ul class="reader-outline-list">
+          {#each outline as entry (entry.focusId)}
+            <li
+              class="reader-outline-item"
+              class:heading={entry.kind === 'heading'}
+              class:landmark={entry.kind === 'landmark'}
+              style:--outline-level={entry.headingLevel ?? 1}
+            >
+              <button
+                type="button"
+                class="reader-outline-btn"
+                class:current={focusedNodeId === entry.focusId}
+                onclick={() => jumpToOutlineEntry(entry)}
+                title={entry.kind === 'heading' ? `Heading level ${entry.headingLevel}` : entry.landmarkRole}
+              >
+                <span class="reader-outline-kind">
+                  {#if entry.kind === 'heading'}
+                    H{entry.headingLevel}
+                  {:else}
+                    {entry.landmarkRole}
+                  {/if}
+                </span>
+                <span class="reader-outline-label">{entry.label}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </nav>
+    </details>
+  {/if}
 
   <!-- Interactive region: click/keyboard select lines and jump keys (not a native listbox). -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -385,6 +519,99 @@
     font-size: 0.625rem;
     color: var(--text);
     opacity: 0.85;
+  }
+
+  .reader-speech {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .reader-outline {
+    flex-shrink: 0;
+    max-height: 9rem;
+    overflow: auto;
+    font-size: 0.6875rem;
+    color: var(--text);
+    border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--bg) 94%, var(--text-h));
+  }
+
+  .reader-outline summary {
+    cursor: pointer;
+    padding: 0.2rem 0.4rem;
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .reader-outline summary:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+    outline-offset: 1px;
+  }
+
+  .reader-outline-nav {
+    padding: 0 0.25rem 0.35rem;
+  }
+
+  .reader-outline-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .reader-outline-item.heading {
+    padding-left: calc((var(--outline-level, 1) - 1) * 0.65rem);
+  }
+
+  .reader-outline-btn {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    width: 100%;
+    margin: 0;
+    padding: 0.15rem 0.3rem;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .reader-outline-btn:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .reader-outline-btn.current {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    color: var(--text-h);
+  }
+
+  .reader-outline-btn:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
+    outline-offset: 1px;
+  }
+
+  .reader-outline-kind {
+    flex-shrink: 0;
+    min-width: 2.4rem;
+    font-size: 0.625rem;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    opacity: 0.8;
+  }
+
+  .reader-outline-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .reader-search {

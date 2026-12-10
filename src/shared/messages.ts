@@ -35,6 +35,43 @@ export type DomFocusChangedMessage = {
 /** Tells a content script whether the side panel is open for its tab. */
 export type SetWatchingMessage = { type: 'SET_WATCHING'; watching: boolean }
 
+/** Side panel → background → content: enter/exit click-to-select inspect mode. */
+export type SetPickingMessage = {
+  type: 'SET_PICKING'
+  windowId: number
+  picking: boolean
+}
+
+/** Background → content: enter/exit click-to-select inspect mode. */
+export type SetPickingContentMessage = {
+  type: 'SET_PICKING'
+  picking: boolean
+}
+
+/** Content → background: user clicked an element while picking. */
+export type DomElementPickedMessage = {
+  type: 'DOM_ELEMENT_PICKED'
+  nodeId: string
+}
+
+/** Content → background: user cancelled pick mode (e.g. Escape). */
+export type DomElementPickCancelledMessage = {
+  type: 'DOM_ELEMENT_PICK_CANCELLED'
+}
+
+/** Background → side panel: selected node from the page picker. */
+export type AxTreePickedMessage = {
+  type: 'AX_TREE_PICKED'
+  tabId: number
+  nodeId: string
+}
+
+/** Background → side panel: pick mode ended without a selection. */
+export type AxTreePickCancelledMessage = {
+  type: 'AX_TREE_PICK_CANCELLED'
+  tabId: number
+}
+
 /** Side panel → background: flash/focus the element for a body-relative DOM path. */
 export type HighlightDomNodeMessage = {
   type: 'HIGHLIGHT_DOM_NODE'
@@ -107,18 +144,30 @@ export type AxTreePushMessage = AxTreeResultMessage
 export type BackgroundResponse = AxTreeResultMessage | AxTreeErrorMessage
 
 /** Messages the background pushes to a side panel over its port. */
-export type SidePanelPushMessage = BackgroundResponse | AxTreeFocusMessage
+export type SidePanelPushMessage =
+  | BackgroundResponse
+  | AxTreeFocusMessage
+  | AxTreePickedMessage
+  | AxTreePickCancelledMessage
 
 export type ContentRequest =
   | GetDomAxTreeMessage
   | GetDomFocusMessage
   | SetWatchingMessage
+  | SetPickingContentMessage
   | HighlightDomNodeContentMessage
 
 export type ContentResponse = DomAxTreeResultMessage | HighlightDomNodeResultMessage
 
 export type ContentFocusResponse = DomFocusResultMessage
 
-export type ContentToBackgroundMessage = DomAxTreeUpdatedMessage | DomFocusChangedMessage
+export type ContentToBackgroundMessage =
+  | DomAxTreeUpdatedMessage
+  | DomFocusChangedMessage
+  | DomElementPickedMessage
+  | DomElementPickCancelledMessage
 
-export type SidePanelToBackgroundMessage = GetAxTreeMessage | HighlightDomNodeMessage
+export type SidePanelToBackgroundMessage =
+  | GetAxTreeMessage
+  | HighlightDomNodeMessage
+  | SetPickingMessage
